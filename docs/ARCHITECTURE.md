@@ -31,7 +31,7 @@ flowchart LR
         R2["Pre-Retrieval Metadata + ACL Filters"]
         R3["Hybrid Search (Dense + BM25)"]
         R4["Reciprocal Rank Fusion (k=60)"]
-        R5["Cross-Encoder Reranker (abstracted, local default)"]
+        R5["Reranker Stage (default: local lexical · optional config: cross_encoder)"]
         R6["Freshness & Version-Aware Ranking"]
     end
 
@@ -68,5 +68,5 @@ flowchart LR
 
 1. **Workspace & Filter Isolation Before Scoring:** All metadata filters (`source`, `date range`, `service`, `severity`, `owner`, `doc_type`) execute strictly before retrieval ranking — and Phase 2 ACL checks plug into the exact same pre-retrieval boundary.
 2. **Version-Aware Truth:** Every document carries `version`, `effective_date`, and `is_superseded`. Newer versions rank ahead of stale versions; superseded citations carry an explicit badge; contradiction detection compares dates across competing numeric/state claims.
-3. **Provider Abstraction Everywhere:** Embeddings, LLMs, rerankers, OCR, and eval judges all sit behind clean interfaces with offline deterministic defaults so zero spend is required for CI or demos.
+3. **Provider Abstraction Everywhere:** Embeddings, LLMs, rerankers (local lexical deterministic default; optional `RERANKER_PROVIDER=cross_encoder` with `sentence-transformers`), OCR, and eval judges all sit behind clean interfaces with offline deterministic defaults so zero spend is required for CI or demos.
 4. **No Visual Without Evidence:** Every timeline event, causal edge, and confidence claim resolves back to a stored `chunk_id` and `document_id`.

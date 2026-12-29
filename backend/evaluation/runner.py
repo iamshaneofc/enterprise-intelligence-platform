@@ -113,28 +113,36 @@ class EvaluationRunner:
         db.refresh(user)
         db.refresh(workspace)
         
-        # Ingest test documents from fixtures
+        # Ingest full canonical + superseded v1 + timeline/multi-doc fixtures with structured metadata
         fixtures_dir = Path(__file__).parent.parent / "tests" / "fixtures" / "synthetic_docs"
-        doc_files = [
-            "incident_104_db_pool_outage.md",
-            "api_gateway_latency_runbook.md",
-            "auth_jwt_service_spec.md",
+        fixture_specs = [
+            ("incident_104_db_pool_outage.md", {"version": "2.0", "effective_date": "2026-03-15", "is_superseded": False, "service": "accounts-svc", "severity": "SEV-1", "owner": "sre-payments", "doc_type": "postmortem", "source": "confluence"}),
+            ("api_gateway_latency_runbook.md", {"version": "2.0", "effective_date": "2026-04-01", "is_superseded": False, "service": "envoy-gateway", "severity": "SEV-1", "owner": "infra-core", "doc_type": "runbook", "source": "github"}),
+            ("auth_jwt_service_spec.md", {"version": "2.0", "effective_date": "2026-02-20", "is_superseded": False, "service": "auth-gateway", "severity": "SEV-2", "owner": "security-eng", "doc_type": "spec", "source": "github"}),
+            ("incident_104_db_pool_outage_v1_superseded.md", {"version": "1.0", "effective_date": "2024-06-01", "is_superseded": True, "service": "accounts-svc", "severity": "SEV-2", "owner": "sre-payments", "doc_type": "postmortem", "source": "confluence"}),
+            ("api_gateway_latency_runbook_v1_superseded.md", {"version": "1.0", "effective_date": "2024-09-01", "is_superseded": True, "service": "envoy-gateway", "severity": "SEV-2", "owner": "infra-core", "doc_type": "runbook", "source": "github"}),
+            ("auth_jwt_service_spec_v1_superseded.md", {"version": "1.0", "effective_date": "2024-11-01", "is_superseded": True, "service": "auth-gateway", "severity": "SEV-2", "owner": "security-eng", "doc_type": "spec", "source": "github"}),
+            ("inc_742_payments_checkout_timeline.md", {"version": "2.0", "effective_date": "2026-10-18", "is_superseded": False, "service": "payments-api", "severity": "SEV-1", "owner": "sre-payments", "doc_type": "postmortem", "source": "confluence"}),
         ]
-        
-        for doc_file in doc_files:
+
+        from backend.app.services.document_service import document_service
+        for doc_file, extra_meta in fixture_specs:
             file_path = fixtures_dir / doc_file
             if file_path.exists():
                 with open(file_path, "rb") as f:
                     content = f.read()
-                
-                from backend.app.services.document_service import document_service
-                document_service.upload_and_process(
+
+                doc = document_service.upload_and_process(
                     workspace_id=workspace.id,
                     user_id=user.id,
                     filename=doc_file,
                     content=content,
                     db=db,
                 )
+                merged_meta = dict(doc.doc_metadata or {})
+                merged_meta.update(extra_meta)
+                doc.doc_metadata = merged_meta
+                db.commit()
         
         return user, workspace
     
@@ -410,9 +418,9 @@ if __name__ == "__main__":
     parser.add_argument("--output", default=None)
     parser.add_argument("--ab-reranker", action="store_true", help="Compare reranker OFF vs ON on the dataset")
     parser.add_argument("--gate", action="store_true", help="Fail non-zero if retrieval/abstention drops below CI floor")
-    parser.add_argument("--min-recall", type=float, default=0.35)
-    parser.add_argument("--min-mrr", type=float, default=0.25)
-    parser.add_argument("--min-abstention", type=float, default=0.85)
+    parser.add_argument("--min-recall", type=float, default=0.62)
+    parser.add_argument("--min-mrr", type=float, default=0.56)
+    parser.add_argument("--min-abstention", type=float, default=0.95)
     args = parser.parse_args()
 
     print(

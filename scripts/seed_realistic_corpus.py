@@ -204,6 +204,8 @@ def seed(count: int = 520, workspace_slug: str = "eip-demo-corpus") -> Dict[str,
             db.flush()
 
         ws = db.query(Workspace).filter(Workspace.slug == workspace_slug).first()
+        if not ws and workspace_slug == "eip-demo-corpus":
+            ws = db.query(Workspace).filter(Workspace.owner_id == user.id).first()
         if not ws:
             ws = Workspace(
                 name="Incident Intelligence Demo",

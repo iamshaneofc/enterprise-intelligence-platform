@@ -461,13 +461,23 @@ class EvidenceSufficiencyGate:
             if not any(t in query_lower for t in m["triggers"]):
                 continue
 
-            # Non-metric entity query (e.g. asking which service experienced 504 timeouts)
-            if query_lower.startswith("which service") or query_lower.startswith("who ") or "which component" in query_lower:
+            # Non-metric entity or multi-doc comparison query
+            if (
+                query_lower.startswith("which service")
+                or query_lower.startswith("who ")
+                or query_lower.startswith("compare ")
+                or "which component" in query_lower
+                or "compare remediation" in query_lower
+            ):
                 continue
 
             doc_values: Dict[str, Set[str]] = {}
+            doc_incidents: Dict[str, Set[str]] = {}
             for chunk in primary_chunks:
                 title = chunk.document_title or "Doc"
+                c_incs = set(re.findall(r"\b(?:inc|incident|ticket|issue)[-_ ]*#?(\d+)\b", f"{title} {chunk.chunk.content}".lower()))
+                if c_incs:
+                    doc_incidents[title] = doc_incidents.get(title, set()).union(c_incs)
                 vals: Set[str] = set()
                 for p in m["patterns"]:
                     for match in p.finditer(chunk.chunk.content):
@@ -480,6 +490,10 @@ class EvidenceSufficiencyGate:
                 for j in range(i + 1, len(doc_names)):
                     doc_a, doc_b = doc_names[i], doc_names[j]
                     if _is_version_resolved(doc_a, doc_b):
+                        continue
+                    incs_a, incs_b = doc_incidents.get(doc_a, set()), doc_incidents.get(doc_b, set())
+                    if incs_a and incs_b and not (incs_a & incs_b):
+                        # Observations from distinct incidents (e.g., INC-104 vs INC-742) are separate events
                         continue
                     val_a = doc_values[doc_a]
                     val_b = doc_values[doc_b]
