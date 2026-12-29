@@ -11,6 +11,7 @@ import { AIInvestigation } from "@/pages/AIInvestigation";
 import { AgentRuns } from "@/pages/AgentRuns";
 import { Conversations } from "@/pages/Conversations";
 import { Evaluation } from "@/pages/Evaluation";
+import { VisualIntelligence } from "@/pages/VisualIntelligence";
 import { SettingsPage } from "@/pages/Settings";
 
 export const App: React.FC = () => {
@@ -36,6 +37,7 @@ export const App: React.FC = () => {
             <Route path="/agents" element={<AgentRuns />} />
             <Route path="/conversations" element={<Conversations />} />
             <Route path="/evaluation" element={<Evaluation />} />
+            <Route path="/visuals" element={<VisualIntelligence />} />
             <Route path="/settings" element={<SettingsPage />} />
           </Route>
 

@@ -13,7 +13,7 @@ from pathlib import Path
 from sqlalchemy.orm import Session
 
 from backend.app.core.config import settings
-from backend.app.db.session import SessionLocal
+from backend.app.db.session import SessionLocal, init_db
 from backend.app.models.user import User
 from backend.app.models.workspace import Workspace
 from backend.app.services.rag_service import rag_service
@@ -382,7 +382,8 @@ def run_evaluation(
         else:
             os.environ["USE_FAKE_EMBEDDINGS"] = "false"
             settings.USE_FAKE_EMBEDDINGS = False
-        
+
+        init_db()
         runner = EvaluationRunner(config)
         return runner.run_evaluation()
     finally:
@@ -401,22 +402,71 @@ def run_evaluation(
 
 if __name__ == "__main__":
     import argparse
-    parser = argparse.ArgumentParser(description="Run RAG evaluation")
+    parser = argparse.ArgumentParser(description="Run RAG evaluation (offline deterministic default)")
     parser.add_argument("--dataset", default="backend/tests/fixtures/golden_evaluation_dataset.jsonl")
     parser.add_argument("--fake-llm", action="store_true", default=True)
     parser.add_argument("--fake-embeddings", action="store_true", default=True)
     parser.add_argument("--top-k", type=int, default=5)
     parser.add_argument("--output", default=None)
+    parser.add_argument("--ab-reranker", action="store_true", help="Compare reranker OFF vs ON on the dataset")
+    parser.add_argument("--gate", action="store_true", help="Fail non-zero if retrieval/abstention drops below CI floor")
+    parser.add_argument("--min-recall", type=float, default=0.35)
+    parser.add_argument("--min-mrr", type=float, default=0.25)
+    parser.add_argument("--min-abstention", type=float, default=0.85)
     args = parser.parse_args()
-    
-    result = run_evaluation(
-        dataset_path=args.dataset,
-        use_fake_llm=args.fake_llm,
-        use_fake_embeddings=args.fake_embeddings,
-        top_k=args.top_k,
-        output_path=args.output,
+
+    print(
+        f"=== EIP EVALUATION (mode={'offline/fake-provider' if args.fake_llm else 'live'}, "
+        f"llm_judge={'enabled' if settings.EVAL_USE_LLM_JUDGE else 'disabled/deterministic'}) ==="
     )
-    
+
+    if args.ab_reranker:
+        orig_provider = settings.RERANKER_PROVIDER
+        try:
+            settings.RERANKER_PROVIDER = "none"
+            res_off = run_evaluation(
+                dataset_path=args.dataset,
+                use_fake_llm=args.fake_llm,
+                use_fake_embeddings=args.fake_embeddings,
+                top_k=args.top_k,
+            )
+            settings.RERANKER_PROVIDER = orig_provider if orig_provider != "none" else "local_lexical"
+            res_on = run_evaluation(
+                dataset_path=args.dataset,
+                use_fake_llm=args.fake_llm,
+                use_fake_embeddings=args.fake_embeddings,
+                top_k=args.top_k,
+                output_path=args.output,
+            )
+        finally:
+            settings.RERANKER_PROVIDER = orig_provider
+
+        def _extract(r: Dict[str, Any]) -> Dict[str, float]:
+            agg = r.get("aggregate_metrics", {})
+            ret = agg.get("retrieval", {})
+            abs_m = agg.get("abstention", {})
+            return {
+                "recall_at_5": float(ret.get("avg_recall_at_k", ret.get("recall_at_k", 0.0))),
+                "mrr": float(ret.get("avg_mrr", ret.get("mrr", 0.0))),
+                "ndcg_at_5": float(ret.get("avg_ndcg_at_k", ret.get("ndcg_at_k", 0.0))),
+                "abstention": float(abs_m.get("accuracy", abs_m.get("abstention_accuracy", 0.0))),
+            }
+
+        m_off = _extract(res_off)
+        m_on = _extract(res_on)
+        print("\n=== RERANKER A/B COMPARISON (offline/fake-provider) ===")
+        for k in ("recall_at_5", "mrr", "ndcg_at_5", "abstention"):
+            print(f"  {k}: OFF={m_off[k]:.4f} | ON={m_on[k]:.4f} | DELTA={m_on[k] - m_off[k]:+.4f}")
+        result = res_on
+    else:
+        result = run_evaluation(
+            dataset_path=args.dataset,
+            use_fake_llm=args.fake_llm,
+            use_fake_embeddings=args.fake_embeddings,
+            top_k=args.top_k,
+            output_path=args.output,
+        )
+
     print("\n=== AGGREGATE METRICS ===")
     for category, metrics in result["aggregate_metrics"].items():
         print(f"\n{category.upper()}:")
@@ -432,3 +482,22 @@ if __name__ == "__main__":
                     print(f"  {k}: {v}")
         else:
             print(f"  {metrics}")
+
+    if args.gate:
+        agg = result.get("aggregate_metrics", {})
+        ret = agg.get("retrieval", {})
+        abs_m = agg.get("abstention", {})
+        recall = float(ret.get("avg_recall_at_k", ret.get("recall_at_k", 0.0)))
+        mrr = float(ret.get("avg_mrr", ret.get("mrr", 0.0)))
+        abstention = float(abs_m.get("accuracy", abs_m.get("abstention_accuracy", 0.0)))
+        failed = []
+        if recall < args.min_recall:
+            failed.append(f"Recall@5 {recall:.4f} < {args.min_recall:.4f}")
+        if mrr < args.min_mrr:
+            failed.append(f"MRR {mrr:.4f} < {args.min_mrr:.4f}")
+        if abstention < args.min_abstention:
+            failed.append(f"Abstention {abstention:.4f} < {args.min_abstention:.4f}")
+        if failed:
+            print("\nEVAL_GATE=FAIL:", "; ".join(failed))
+            raise SystemExit(1)
+        print("\nEVAL_GATE=PASS")

@@ -52,6 +52,7 @@ export const AppLayout: React.FC = () => {
     { name: "Overview", path: "/", icon: LayoutDashboard },
     { name: "Knowledge Base", path: "/documents", icon: FileText },
     { name: "AI Investigation", path: "/chat", icon: Sparkles },
+    { name: "Visual Intel", path: "/visuals", icon: ShieldCheck },
     { name: "Agent Runs", path: "/agents", icon: Bot },
     { name: "Conversations", path: "/conversations", icon: MessageSquare },
     { name: "Evaluation", path: "/evaluation", icon: BarChart3 },

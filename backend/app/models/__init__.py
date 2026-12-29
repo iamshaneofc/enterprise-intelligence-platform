@@ -5,6 +5,7 @@ from backend.app.models.document import Document, Chunk
 from backend.app.models.conversation import Conversation, Message, Citation
 from backend.app.models.agent import AgentRun, AgentToolExecution
 from backend.app.models.llm_log import LLMLog
+from backend.app.models.feedback import AnswerFeedback
 
 __all__ = [
     "User",
@@ -18,5 +19,6 @@ __all__ = [
     "AgentRun",
     "AgentToolExecution",
     "LLMLog",
+    "AnswerFeedback",
 ]
 

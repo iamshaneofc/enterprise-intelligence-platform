@@ -5,6 +5,7 @@ import { chatService } from "@/services/chatService";
 import { conversationService } from "@/services/conversationService";
 import { ConversationItem, MessageItem, Citation, SearchResultItem } from "@/types";
 import { MarkdownRenderer } from "@/components/MarkdownRenderer";
+import { AnswerFeedbackBar } from "@/components/AnswerFeedbackBar";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 import {
@@ -375,6 +376,7 @@ export const AIInvestigation: React.FC = () => {
 
                     {/* Assistant Footer Telemetry & Actions */}
                     {isAssistant && (
+                      <>
                       <div className="flex items-center justify-between px-1 text-[11px] text-slate-400">
                         <div className="flex items-center gap-3">
                           {msg.citations && msg.citations.length > 0 && (
@@ -402,6 +404,21 @@ export const AIInvestigation: React.FC = () => {
                           )}
                         </button>
                       </div>
+                      {currentWorkspace && (
+                        <AnswerFeedbackBar
+                          workspaceId={currentWorkspace.id}
+                          question={messages.find((m) => m.role === "user")?.content || "Incident query"}
+                          answerPreview={msg.content}
+                          sourceSurface="chat"
+                          citations={(msg.citations || []).map((c) => ({
+                            document_id: c.document_id || "",
+                            document_title: c.document_title || "Source",
+                            chunk_id: c.chunk_id || "",
+                            excerpt: c.snippet || "",
+                          }))}
+                        />
+                      )}
+                      </>
                     )}
                   </div>
                 </div>
