@@ -1,8 +1,8 @@
 """
 Idempotent Demo User Creation Script for EIP Local Development.
 Creates:
-- Email: demo@eip.local
-- Password: EIP-Demo@2026!
+- Email: DEMO_ACCOUNT_EMAIL (default demo.incident@eip.local)
+- Password: read from DEMO_ACCOUNT_PASSWORD env var or CSPRNG token (never hardcoded)
 - Full Name: EIP Demo User
 - Default Workspace & Admin Member
 """
@@ -19,8 +19,10 @@ from backend.app.models.workspace import Workspace, WorkspaceMember
 from backend.app.core.security import hash_password, verify_password, create_access_token
 from backend.app.core.logging import logger
 
-DEMO_EMAIL = "demo@eip.local"
-DEMO_PASSWORD = "EIP-Demo@2026!"
+import secrets
+
+DEMO_EMAIL = os.environ.get("DEMO_ACCOUNT_EMAIL", "demo.incident@eip.local")
+DEMO_PASSWORD = os.environ.get("DEMO_ACCOUNT_PASSWORD") or secrets.token_urlsafe(32)
 DEMO_NAME = "EIP Demo User"
 
 

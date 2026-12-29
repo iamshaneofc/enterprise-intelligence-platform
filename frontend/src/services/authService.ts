@@ -30,6 +30,14 @@ export const authService = {
     return token;
   },
 
+  async demoLogin(): Promise<AuthToken> {
+    const token = await request<AuthToken>("/api/v1/auth/demo-login", {
+      method: "POST",
+    });
+    setAuthToken(token.access_token);
+    return token;
+  },
+
   async getMe(): Promise<User> {
     return request<User>("/api/v1/auth/me", {
       method: "GET",

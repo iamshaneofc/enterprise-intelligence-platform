@@ -2,6 +2,7 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 import re
+import secrets
 
 from backend.app.core.security import hash_password, verify_password, create_access_token
 from backend.app.core.config import settings
@@ -99,4 +100,52 @@ def login(req: UserLoginRequest, db: Session = Depends(get_db)):
 def get_me(current_user: User = Depends(get_current_user)):
     """Get profile information for current authenticated user."""
     return current_user
+
+
+@router.post("/demo-login", response_model=TokenResponse)
+def demo_login(db: Session = Depends(get_db)):
+    """One-click server-side demo sign-in — no demo password is ever sent to or stored in the client."""
+    if not settings.DEMO_MODE_ENABLED:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Demo workspace login is disabled in this environment",
+        )
+
+    demo_email = settings.DEMO_ACCOUNT_EMAIL.lower()
+    user = db.query(User).filter(User.email == demo_email).first()
+    if not user:
+        server_secret = settings.DEMO_ACCOUNT_PASSWORD or secrets.token_urlsafe(32)
+        user = User(
+            email=demo_email,
+            hashed_password=hash_password(server_secret),
+            full_name="Demo Incident Lead",
+            role="admin",
+            is_active=True,
+        )
+        db.add(user)
+        db.flush()
+
+        ws = Workspace(
+            name="Incident Intelligence Demo",
+            slug=f"eip-demo-{user.id[:8]}",
+            description="Synthetic engineering incident workspace (demo data)",
+            owner_id=user.id,
+        )
+        db.add(ws)
+        db.flush()
+        db.add(WorkspaceMember(workspace_id=ws.id, user_id=user.id, role="admin"))
+        db.commit()
+        db.refresh(user)
+    elif not user.is_active:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Demo account is inactive")
+
+    token = create_access_token(
+        subject=user.id,
+        extra_claims={"email": user.email, "role": user.role, "is_demo": True},
+    )
+    return TokenResponse(
+        access_token=token,
+        token_type="bearer",
+        expires_in=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+    )
 

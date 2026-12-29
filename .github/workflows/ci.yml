@@ -1,0 +1,92 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  secret-scan:
+    name: Secret & Hygiene Scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Gitleaks Secret Scan
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Check for banned exposed infra/password strings
+        run: |
+          if git grep -nE 'demopassword2026!|ZGVtb3Bhc3N3b3JkMjAyNiE=|13\.207\.43\.212|i-08a9c6aff142a77d4|trycloudflare\.com' -- . ':!.github/workflows/ci.yml'; then
+            echo "ERROR: Exposed demo password, IP, instance ID, or tunnel URL found!"
+            exit 1
+          fi
+          echo "Hygiene check passed."
+
+  backend:
+    name: Backend Tests & Eval Gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: Install backend dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements.txt
+      - name: Lint (syntax check)
+        run: python -m compileall -q backend/app backend/evaluation
+      - name: Unit, Integration & Security Tests
+        env:
+          ENVIRONMENT: test
+          USE_FAKE_LLM: "true"
+          USE_FAKE_EMBEDDINGS: "true"
+          SECRET_KEY: ci-test-secret-key-at-least-32-characters-long
+          DATABASE_URL: sqlite:///./ci_test.db
+        run: python -m pytest backend/tests/unit backend/tests/integration backend/tests/security/test_security_suite.py -q
+      - name: Offline 150-q Evaluation Regression Gate
+        env:
+          ENVIRONMENT: test
+          USE_FAKE_LLM: "true"
+          USE_FAKE_EMBEDDINGS: "true"
+          SECRET_KEY: ci-test-secret-key-at-least-32-characters-long
+          DATABASE_URL: sqlite:///./ci_eval.db
+        run: python -m backend.evaluation.runner --ab-reranker --gate
+
+  frontend:
+    name: Frontend Test & Build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: TypeScript typecheck
+        run: npx tsc --noEmit
+      - name: Vitest unit tests
+        run: npm test -- --run
+      - name: Production build
+        run: npm run build
+      - name: Verify built bundle contains no demo password
+        run: |
+          if grep -rnE 'demopassword2026!|ZGVtb3Bhc3N3b3JkMjAyNiE=' dist/; then
+            echo "ERROR: Demo password leaked into built frontend bundle!"
+            exit 1
+          fi
+          echo "Bundle clean."

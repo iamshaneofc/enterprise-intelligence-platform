@@ -11,6 +11,7 @@ interface AuthContextType {
   isLoading: boolean;
   isAuthenticated: boolean;
   login: (payload: LoginPayload) => Promise<void>;
+  demoLogin: () => Promise<void>;
   register: (payload: RegisterPayload) => Promise<void>;
   logout: () => void;
   setCurrentWorkspace: (ws: Workspace) => void;
@@ -90,6 +91,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
+  const demoLogin = async () => {
+    setIsLoading(true);
+    try {
+      await authService.demoLogin();
+      await loadUserData();
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
   const register = async (payload: RegisterPayload) => {
     setIsLoading(true);
     try {
@@ -130,6 +141,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isLoading,
         isAuthenticated: !!user,
         login,
+        demoLogin,
         register,
         logout,
         setCurrentWorkspace,

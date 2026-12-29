@@ -45,7 +45,6 @@ class Settings(BaseSettings):
     # Storage Configuration
     STORAGE_DIR: str = Field(default="storage/documents")
     MAX_UPLOAD_SIZE_BYTES: int = 50 * 1024 * 1024  # 50 MB
-    ALLOWED_EXTENSIONS: List[str] = [".pdf", ".txt", ".md", ".csv", ".json"]
 
     # LLM Providers Configuration
     ANTHROPIC_API_KEY: Optional[str] = Field(default=None)
@@ -87,6 +86,20 @@ class Settings(BaseSettings):
     # Test & Offline Fallback Modes
     USE_FAKE_LLM: bool = Field(default=False, description="Use fake LLM for offline testing")
     USE_FAKE_EMBEDDINGS: bool = Field(default=False, description="Use fake embeddings for offline testing")
+
+    # Server-side Demo Auth (zero passwords in frontend/docs)
+    DEMO_MODE_ENABLED: bool = Field(default=True, description="Enable one-click server-side demo login endpoint")
+    DEMO_ACCOUNT_EMAIL: str = Field(default="demo.incident@eip.local", description="Server-side demo account email")
+    DEMO_ACCOUNT_PASSWORD: Optional[str] = Field(default=None, description="Optional rotated server-side password (CSPRNG if unset)")
+
+    # Phase 1 — Retrieval Seniority & Ingestion Flags (all free/offline defaults)
+    RERANKER_PROVIDER: str = Field(default="local_lexical", description="local_lexical | cross_encoder | none")
+    RERANKER_MODEL: str = Field(default="cross-encoder/ms-marco-MiniLM-L-6-v2", description="Local cross-encoder model name")
+    ENABLE_QUERY_REWRITING: bool = Field(default=True, description="Enable deterministic query rewriting & multi-hop decomposition")
+    ENABLE_FRESHNESS_BOOST: bool = Field(default=True, description="Rank newer/non-superseded versions ahead of stale docs")
+    ENABLE_OCR: bool = Field(default=False, description="Optional OCR path for scanned PDFs (OFF by default)")
+    EVAL_USE_LLM_JUDGE: bool = Field(default=False, description="Optional live LLM judge for evaluation (offline default)")
+    ALLOWED_EXTENSIONS: List[str] = [".pdf", ".txt", ".md", ".csv", ".json", ".docx", ".xlsx", ".pptx", ".html", ".htm"]
 
     # Retrieval & RAG Parameters
     CHUNK_SIZE: int = 1000

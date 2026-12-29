@@ -8,8 +8,11 @@ import io
 import requests
 
 BASE_URL = "http://127.0.0.1:8000/api/v1"
-DEMO_EMAIL = "demo@eip.local"
-DEMO_PASSWORD = "EIP-Demo@2026!"
+import os
+import secrets
+
+DEMO_EMAIL = os.environ.get("DEMO_ACCOUNT_EMAIL", "demo.incident@eip.local")
+DEMO_PASSWORD = os.environ.get("DEMO_ACCOUNT_PASSWORD") or secrets.token_urlsafe(32)
 
 results = []
 
