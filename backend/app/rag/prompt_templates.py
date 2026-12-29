@@ -33,7 +33,9 @@ def build_rag_user_prompt(query: str, retrieved_chunks: List[RetrievedChunk]) ->
         meta = r_chunk.chunk.chunk_metadata or {}
         heading = meta.get("heading")
         section_info = f" | Section: {heading}" if heading else ""
-        context_lines.append(f"{marker} [Document: {doc_title}{section_info}] {clean_content}")
+        ver_str = f" | Version: v{r_chunk.version}" if getattr(r_chunk, "version", None) else ""
+        sup_tag = " [SUPERSEDED]" if getattr(r_chunk, "is_superseded", False) else ""
+        context_lines.append(f"{marker} [Document: {doc_title}{ver_str}{sup_tag}{section_info}] {clean_content}")
 
     context_str = "\n".join(context_lines)
 

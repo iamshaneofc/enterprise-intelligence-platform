@@ -11,6 +11,10 @@ class CitationResponse(BaseModel):
     chunk_id: str
     snippet: str
     score: float
+    version: Optional[str] = None
+    effective_date: Optional[str] = None
+    is_superseded: bool = False
+    rerank_score: Optional[float] = None
 
 
 class SearchResultItem(BaseModel):
@@ -21,6 +25,11 @@ class SearchResultItem(BaseModel):
     score: float
     chunk_index: int
     metadata: Dict[str, Any] = Field(default_factory=dict)
+    rrf_score: Optional[float] = None
+    rerank_score: Optional[float] = None
+    freshness_boost: Optional[float] = None
+    is_superseded: bool = False
+    version: Optional[str] = None
 
 
 class SearchRequest(BaseModel):
@@ -28,6 +37,16 @@ class SearchRequest(BaseModel):
     workspace_id: str
     top_k: int = Field(default=5, ge=1, le=50)
     mode: str = Field(default="hybrid", pattern="^(hybrid|dense|sparse)$")
+    source: Optional[str] = None
+    date_from: Optional[str] = None
+    date_to: Optional[str] = None
+    service: Optional[str] = None
+    severity: Optional[str] = None
+    owner: Optional[str] = None
+    doc_type: Optional[str] = None
+    include_superseded: bool = True
+    enable_reranker: bool = True
+    enable_query_rewrite: bool = True
 
 
 class SearchResponse(BaseModel):
@@ -35,6 +54,7 @@ class SearchResponse(BaseModel):
     mode: str
     results: List[SearchResultItem]
     total_results: int
+    trace: Optional[Dict[str, Any]] = None
 
 
 class ChatRequest(BaseModel):
@@ -42,6 +62,16 @@ class ChatRequest(BaseModel):
     workspace_id: str
     conversation_id: Optional[str] = None
     top_k: int = Field(default=5, ge=1, le=20)
+    source: Optional[str] = None
+    date_from: Optional[str] = None
+    date_to: Optional[str] = None
+    service: Optional[str] = None
+    severity: Optional[str] = None
+    owner: Optional[str] = None
+    doc_type: Optional[str] = None
+    include_superseded: bool = True
+    enable_reranker: bool = True
+    enable_query_rewrite: bool = True
 
 
 class ChatResponse(BaseModel):
@@ -54,6 +84,7 @@ class ChatResponse(BaseModel):
     model_used: str
     provider_used: str
     latency_ms: int
+    trace: Optional[Dict[str, Any]] = None
 
 
 class MessageResponse(BaseModel):
@@ -61,6 +92,7 @@ class MessageResponse(BaseModel):
     role: str
     content: str
     citations: List[CitationResponse] = Field(default_factory=list)
+    trace: Optional[Dict[str, Any]] = None
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)

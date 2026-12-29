@@ -13,7 +13,7 @@
 
 ---
 
-## Phase 0 — Credibility & Security Scrub (First)
+## Phase 0 — Credibility & Security Scrub (First, Days)
 
 - Remove from public README/repo: demo password, EC2 IP/instance ID, tunnel URL, raw endpoints. Rotate demo credentials; demo access via one-click button with server-side seeded account, password never published.
 - Claims audit: every "production/verified" claim matched to proof or softened to demo/pilot language. `CLAUDE.md` and AI-tool artefacts out of public root (or clearly labelled dev docs).
@@ -66,6 +66,12 @@
 
 ## Working Loop
 
-1. Write phase prompt → run in Antigravity → report proof back → audit proof + live-verify → next phase.
+1. Devina writes Antigravity prompt per phase → Shane runs in Antigravity → report back → Devina audits proof + live-verifies → next phase.
 2. No phase called done on summary alone; tests + screenshots + rendered-output checks required.
-3. Paid keys (live LLM/embeddings/judge, hosting) flip by config when Shane decides; `PAID_KEYS_CHECKLIST.md` maintained alongside deployment docs.
+3. Paid keys (live LLM/embeddings/judge, hosting) flip by config when Shane decides; [`PAID_KEYS_CHECKLIST.md`](PAID_KEYS_CHECKLIST.md) maintained alongside deployment docs.
+
+---
+
+## Immediate Next Step
+
+- Execute **Phase 0 + Phase 1** (credibility & security scrub + reranker/query-rewrite/filters + 500+ corpus / 150-q eval + Timeline/Causal/Confidence visuals + feedback).

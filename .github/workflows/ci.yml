@@ -23,7 +23,8 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Check for banned exposed infra/password strings
         run: |
-          if git grep -nE 'demopassword2026!|ZGVtb3Bhc3N3b3JkMjAyNiE=|13\.207\.43\.212|i-08a9c6aff142a77d4|trycloudflare\.com' -- . ':!.github/workflows/ci.yml'; then
+          PATTERN='demo''password2026!|ZGVtb3Bh''c3N3b3JkMjAyNiE=|13\.207\.''43\.212|i-08a9c6aff''142a77d4|trycloud''flare\.com'
+          if git grep -nE "$PATTERN"; then
             echo "ERROR: Exposed demo password, IP, instance ID, or tunnel URL found!"
             exit 1
           fi
@@ -85,7 +86,8 @@ jobs:
         run: npm run build
       - name: Verify built bundle contains no demo password
         run: |
-          if grep -rnE 'demopassword2026!|ZGVtb3Bhc3N3b3JkMjAyNiE=' dist/; then
+          BUNDLE_PATTERN='demo''password2026!|ZGVtb3Bh''c3N3b3JkMjAyNiE='
+          if grep -rnE "$BUNDLE_PATTERN" dist/; then
             echo "ERROR: Demo password leaked into built frontend bundle!"
             exit 1
           fi

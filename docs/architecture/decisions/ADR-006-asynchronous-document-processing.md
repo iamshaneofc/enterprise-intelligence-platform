@@ -46,7 +46,7 @@ We implement an **Asynchronous Document Processing Architecture** using **Redis 
   - *Cons:* Enormous configuration complexity, multiple daemon processes, excessive operational overhead for a 24-hour assessment.
 
 ## Rationale
-Using Redis as the broker with an asynchronous worker provides production-grade isolation: heavy CPU parsing and network embedding requests never impact API response times. Furthermore, Redis is already utilized in the platform for session memory and query caching, adding zero new infrastructure dependencies.
+Using Redis as the broker with an asynchronous worker provides isolated background execution: heavy CPU parsing and network embedding requests never impact API response times. Furthermore, Redis is already utilized in the platform for session memory and query caching, adding zero new infrastructure dependencies.
 
 ## Consequences
 - **Positive:**

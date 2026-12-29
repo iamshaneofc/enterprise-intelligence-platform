@@ -272,3 +272,68 @@ def test_visual_intelligence_and_feedback_flow():
     exported = client.get(f"/api/v1/workspaces/{ws_id}/feedback/export", headers=headers)
     assert exported.status_code == 200
     assert "feedback_not_helpful" in exported.text
+
+
+def test_upload_html_and_search_trace_and_superseded_citations():
+    init_db()
+    client = TestClient(app)
+    token = client.post("/api/v1/auth/demo-login").json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+    ws_id = client.get("/api/v1/workspaces", headers=headers).json()[0]["id"]
+
+    # Upload HTML document via endpoint (verifies expanded MIME type allowlist)
+    html_bytes = b"<html><body><h1>Service Runbook v2</h1><p>PostgreSQL pool limit is 400 connections.</p></body></html>"
+    up = client.post(
+        f"/api/v1/workspaces/{ws_id}/documents/upload",
+        headers=headers,
+        files={"file": ("service_runbook.html", html_bytes, "text/html")},
+    )
+    assert up.status_code == 201, up.text
+    assert up.json()["document"]["file_type"] == "html"
+
+    # Search endpoint logs query rewrite plan + rerank scores in trace
+    sr = client.post(
+        f"/api/v1/workspaces/{ws_id}/search",
+        headers=headers,
+        json={"query": "db pool limit and how did 400 connections work", "workspace_id": ws_id, "top_k": 3},
+    )
+    assert sr.status_code == 200
+    body = sr.json()
+    assert body["trace"] is not None
+    assert "rerank_scores" in body["trace"]
+    assert len(body["trace"]["query_plan"]["sub_queries"]) >= 1
+
+    # Superseded citation labeling & version-date conflict resolution
+    from backend.app.models.chunk import Chunk
+    from backend.app.retrieval.hybrid import RetrievedChunk
+    from backend.app.rag.citations import CitationMap
+    from backend.app.rag.evidence_gate import EvidenceSufficiencyGate, EvidenceDecision
+
+    rc_v1 = RetrievedChunk(
+        chunk=Chunk(id="c_v1", document_id="d1", workspace_id=ws_id, chunk_index=0, content="Database max_connections pool limit is 100 connections."),
+        score=0.72,
+        document_title="DB Spec v1",
+        is_superseded=True,
+        version="1.0",
+        rerank_score=0.55,
+        doc_metadata={"version": "1.0", "effective_date": "2024-01-01", "is_superseded": True},
+    )
+    rc_v2 = RetrievedChunk(
+        chunk=Chunk(id="c_v2", document_id="d2", workspace_id=ws_id, chunk_index=0, content="Database max_connections pool limit is 400 connections."),
+        score=0.88,
+        document_title="DB Spec v2",
+        is_superseded=False,
+        version="2.0",
+        rerank_score=0.85,
+        doc_metadata={"version": "2.0", "effective_date": "2026-10-01", "is_superseded": False},
+    )
+    cmap = CitationMap([rc_v1, rc_v2])
+    resolved = cmap.resolve("Limit is 100 [c_0] superseded by 400 [c_1].")
+    assert resolved[0].is_superseded is True
+    assert "[Superseded]" in resolved[0].document_title
+    assert resolved[1].is_superseded is False
+    assert resolved[1].version == "2.0"
+
+    gate = EvidenceSufficiencyGate()
+    assessment = gate.assess_evidence("What is the database max_connections pool limit?", [rc_v2, rc_v1])
+    assert assessment.decision == EvidenceDecision.SUFFICIENT

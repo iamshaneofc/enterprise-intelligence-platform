@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from backend.app.core.logging import logger
 from backend.app.core.exceptions import EntityNotFoundError
+from backend.app.retrieval.filters import RetrievalFilters
 from backend.app.retrieval.hybrid import hybrid_retriever, RetrievedChunk
 from backend.app.rag.prompt_templates import RAG_SYSTEM_PROMPT, build_rag_user_prompt
 from backend.app.rag.citations import CitationMap
@@ -39,14 +40,35 @@ class RAGService:
         top_k: int = 5,
         mode: str = "hybrid",
         db: Session = None,
+        filters: Optional[RetrievalFilters] = None,
+        enable_reranker: bool = True,
+        enable_query_rewrite: bool = True,
     ) -> SearchResponse:
-        """Search documents across workspace using dense, sparse, or hybrid retrieval."""
-        results = hybrid_retriever.retrieve(
+        """Search documents across workspace using filtered hybrid retrieval, query rewriting, and reranking."""
+        results, trace = hybrid_retriever.retrieve_with_trace(
             query=query,
             workspace_id=workspace_id,
             top_k=top_k,
             mode=mode,
             db=db,
+            filters=filters,
+            enable_reranker=enable_reranker,
+            enable_query_rewrite=enable_query_rewrite,
+        )
+        trace["rerank_scores"] = [
+            {
+                "chunk_id": r.chunk.id,
+                "document_title": r.document_title,
+                "rerank_score": r.rerank_score,
+                "rrf_score": r.rrf_score,
+                "freshness_boost": r.freshness_boost,
+                "is_superseded": r.is_superseded,
+            }
+            for r in results
+        ]
+        logger.info(
+            f"Retrieval trace | mode={mode} reranker={trace.get('reranker_provider')} "
+            f"sub_queries={len(trace.get('query_plan', {}).get('sub_queries', []))} hits={len(results)}"
         )
 
         items = [
@@ -58,6 +80,11 @@ class RAGService:
                 score=r.score,
                 chunk_index=r.chunk.chunk_index,
                 metadata=r.chunk.chunk_metadata or {},
+                rrf_score=r.rrf_score,
+                rerank_score=r.rerank_score,
+                freshness_boost=r.freshness_boost,
+                is_superseded=r.is_superseded,
+                version=r.version,
             )
             for r in results
         ]
@@ -67,6 +94,7 @@ class RAGService:
             mode=mode,
             results=items,
             total_results=len(items),
+            trace=trace,
         )
 
     @observe(name="rag_response_generation")
@@ -78,6 +106,9 @@ class RAGService:
         conversation_id: Optional[str] = None,
         top_k: int = 5,
         db: Session = None,
+        filters: Optional[RetrievalFilters] = None,
+        enable_reranker: bool = True,
+        enable_query_rewrite: bool = True,
     ) -> ChatResponse:
         """Execute full grounded RAG pipeline with short citation resolution and validation.
         
@@ -118,13 +149,32 @@ class RAGService:
             db.flush()
             conversation_id = conv.id
 
-        # 2. Retrieve evidence chunks
-        retrieved_chunks = hybrid_retriever.retrieve(
+        # 2. Retrieve evidence chunks with query plan, filters & reranker trace
+        retrieved_chunks, retrieval_trace = hybrid_retriever.retrieve_with_trace(
             query=query,
             workspace_id=workspace_id,
             top_k=top_k,
             mode="hybrid",
             db=db,
+            filters=filters,
+            enable_reranker=enable_reranker,
+            enable_query_rewrite=enable_query_rewrite,
+        )
+        retrieval_trace["rerank_scores"] = [
+            {
+                "chunk_id": r.chunk.id,
+                "document_title": r.document_title,
+                "rerank_score": r.rerank_score,
+                "rrf_score": r.rrf_score,
+                "freshness_boost": r.freshness_boost,
+                "is_superseded": r.is_superseded,
+            }
+            for r in retrieved_chunks
+        ]
+        logger.info(
+            f"RAG retrieval trace | reranker={retrieval_trace.get('reranker_provider')} "
+            f"sub_queries={retrieval_trace.get('query_plan', {}).get('sub_queries', [])} "
+            f"top_rerank_scores={[round(r.rerank_score, 4) for r in retrieved_chunks[:3]]}"
         )
 
         # 3. Assess Evidence Sufficiency & Conflict Detection Gate
@@ -268,9 +318,23 @@ class RAGService:
                 "hallucination_rate": verification.hallucination_rate,
                 "evidence_decision": assessment.decision.value,
                 "confidence_score": assessment.confidence_score,
+                "retrieval_trace": retrieval_trace,
             },
         )
         db.add(assistant_msg)
+        db.flush()
+
+        for cit in citations:
+            db.add(
+                Citation(
+                    message_id=assistant_msg.id,
+                    chunk_id=cit.chunk_id,
+                    document_id=cit.document_id,
+                    citation_marker=cit.marker,
+                    score=cit.score,
+                    snippet=cit.snippet,
+                )
+            )
         db.commit()
 
         return ChatResponse(
@@ -283,6 +347,7 @@ class RAGService:
             model_used=llm_resp.model,
             provider_used=llm_resp.provider,
             latency_ms=llm_resp.latency_ms,
+            trace=retrieval_trace,
         )
 
     def _generate_conversational_response(
@@ -358,6 +423,19 @@ class RAGService:
             },
         )
         db.add(assistant_msg)
+        db.flush()
+
+        for cit in citations:
+            db.add(
+                Citation(
+                    message_id=assistant_msg.id,
+                    chunk_id=cit.chunk_id,
+                    document_id=cit.document_id,
+                    citation_marker=cit.marker,
+                    score=cit.score,
+                    snippet=cit.snippet,
+                )
+            )
         db.commit()
 
         return ChatResponse(

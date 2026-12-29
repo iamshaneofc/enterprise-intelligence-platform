@@ -22,21 +22,33 @@ async def upload_document(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Upload and ingest a technical document (PDF, Markdown, TXT, CSV, JSON)."""
+    """Upload and ingest a technical document (PDF, Markdown, TXT, CSV, JSON, DOCX, XLSX, PPTX, HTML)."""
     verify_workspace_access(workspace_id, current_user, db)
-    
-    # Additional content-type validation
+
+    # Validate MIME type or extension against allowed document formats
     allowed_types = {
         "application/pdf",
         "text/plain",
         "text/markdown",
         "text/csv",
         "application/json",
+        "text/html",
+        "application/xhtml+xml",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "application/octet-stream",
     }
-    if file.content_type not in allowed_types:
+    _, ext = os.path.splitext((file.filename or "").lower())
+    if file.content_type and file.content_type not in allowed_types:
         raise HTTPException(
             status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
-            detail=f"Unsupported content type: {file.content_type}. Allowed: {', '.join(allowed_types)}"
+            detail=f"Unsupported content type: {file.content_type}. Allowed: {', '.join(sorted(allowed_types))}"
+        )
+    if ext not in settings.ALLOWED_EXTENSIONS:
+        raise HTTPException(
+            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            detail=f"Unsupported file extension '{ext}'. Allowed: {', '.join(settings.ALLOWED_EXTENSIONS)}"
         )
     
     file_bytes = await file.read()
@@ -134,6 +146,11 @@ def download_document(
         ".txt": "text/plain",
         ".csv": "text/csv",
         ".json": "application/json",
+        ".html": "text/html",
+        ".htm": "text/html",
+        ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
     }
     media_type = media_types.get(ext, "application/octet-stream")
 

@@ -1,7 +1,7 @@
 # Enterprise Intelligence Platform — Frontend Client
 
 ## 1. Overview
-The `frontend/` directory contains the production-grade Web client for the **Enterprise Intelligence Platform (EIP)**. Built with **React 18**, **Vite**, **TypeScript**, and **Tailwind CSS**, it delivers a responsive, observable, and evidence-grounded engineering SaaS experience that integrates with the FastAPI backend.
+The `frontend/` directory contains the React Web client for the **Enterprise Intelligence Platform (EIP)**. Built with **React 18**, **Vite**, **TypeScript**, and **Tailwind CSS**, it delivers a responsive, observable, and evidence-grounded engineering experience that integrates with the FastAPI backend.
 
 ---
 

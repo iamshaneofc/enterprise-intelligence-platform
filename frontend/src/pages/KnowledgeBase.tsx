@@ -357,7 +357,7 @@ export const KnowledgeBase: React.FC = () => {
           if (!isUploading) setIsUploadModalOpen(false);
         }}
         title="Upload Technical Document"
-        description="Supported formats: PDF, Markdown (.md), Plain Text (.txt), CSV (.csv), JSON (.json). Maximum 50 MB."
+        description="Supported formats: PDF, MD, TXT, CSV, JSON, DOCX, XLSX, PPTX, HTML. Maximum 50 MB."
       >
         <form onSubmit={handleFileUpload} className="space-y-4">
           {uploadError && (
@@ -382,7 +382,7 @@ export const KnowledgeBase: React.FC = () => {
             <input
               ref={fileInputRef}
               type="file"
-              accept=".pdf,.md,.txt,.csv,.json"
+              accept=".pdf,.md,.txt,.csv,.json,.docx,.xlsx,.pptx,.html,.htm"
               className="hidden"
               onChange={(e) => {
                 if (e.target.files && e.target.files[0]) {

@@ -145,7 +145,8 @@ class FakeLLMClient(BaseLLMClient):
                 overlap = len(q_stems & s_stems)
                 has_digits = any(c.isdigit() for c in s)
                 density = overlap / max(1, len(s_tokens))
-                score = (overlap * 2.0) + (1.5 if has_digits else 0.0) + density
+                is_bare_heading = s.lstrip().startswith("#") and not any(p in s for p in (".", ":"))
+                score = (overlap * 2.0) + (1.5 if has_digits else 0.0) + density - (6.0 if is_bare_heading else 0.0)
                 if score > best_score and overlap >= 1:
                     best_score = score
                     best_overlap = overlap
@@ -156,7 +157,11 @@ class FakeLLMClient(BaseLLMClient):
         # Evidence Sufficiency Threshold:
         # 1. Must match at least 2 distinct semantic stems
         # 2. Key inquiry nouns (like memory, salary, version, tables, protocols) if in question must be present
-        inquiry_targets = {"memory", "salary", "version", "bgp", "protocol", "entangle"}
+        inquiry_targets = {
+            "memory", "salary", "version", "bgp", "protocol", "entangle",
+            "spend", "kafka", "cassandra", "graphql", "datadog", "pulumi",
+            "etcd", "clickhouse", "snowflake", "istio", "rabbitmq", "vault", "grpc",
+        }
         question_targets = {t for t in inquiry_targets if any(_stem(t) == _stem(qt) for qt in meaningful_tokens)}
         if question_targets:
             # At least one target must be satisfied

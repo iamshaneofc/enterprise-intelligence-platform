@@ -1,7 +1,7 @@
 # Enterprise Intelligence Platform — Backend Architecture & Service Documentation
 
 ## 1. Overview
-The **Enterprise Intelligence Platform (EIP)** backend is a production-grade AI platform engineered with **FastAPI**, **SQLAlchemy 2.0**, and **Pydantic v2**. It enables engineering organizations to ingest, index, retrieve, and autonomously investigate technical documentation, incident postmortems, architecture specifications, and runbooks.
+The **Enterprise Intelligence Platform (EIP)** backend is a modular AI platform engineered with **FastAPI**, **SQLAlchemy 2.0**, and **Pydantic v2** (running in demo/offline mode by default and configurable for live providers). It enables engineering organizations to ingest, index, retrieve, and autonomously investigate technical documentation, incident postmortems, architecture specifications, and runbooks.
 
 ---
 

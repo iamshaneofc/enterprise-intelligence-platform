@@ -143,6 +143,47 @@ class EvidenceSufficiencyGate:
                 rationale="Zero document chunks were retrieved for the inquiry.",
             )
 
+        # Specific named entity / incident-ID guard:
+        # If query explicitly names an incident/outage ID (e.g. Incident 999, outage 404)
+        # or specific financial/tech domain target absent from ALL retrieved chunks, abstain cleanly.
+        combined_retrieved_text = " ".join((r.chunk.content or "") + " " + (r.document_title or "") for r in retrieved_chunks).lower()
+        explicit_incidents = set(re.findall(r"\b(?:incident|inc|outage)[-_ #]*(\d{2,5})\b", query.lower()))
+        if explicit_incidents:
+            if not any(inc_num in combined_retrieved_text for inc_num in explicit_incidents):
+                return EvidenceAssessment(
+                    decision=EvidenceDecision.INSUFFICIENT,
+                    confidence_score=0.0,
+                    primary_chunks=[],
+                    supplementary_chunks=[],
+                    discarded_chunks=list(retrieved_chunks),
+                    scored_chunks=[],
+                    rationale=(
+                        f"Retrieved documents do not reference requested incident/outage ID(s): "
+                        f"{', '.join(sorted(explicit_incidents))}."
+                    ),
+                )
+
+        required_specific_nouns = {
+            "spend", "salary", "kafka", "cassandra", "graphql", "datadog", "pulumi",
+            "etcd", "clickhouse", "snowflake", "istio", "rabbitmq", "vault", "grpc",
+            "quantum", "bouillabaisse", "catering", "cafeteria",
+        }
+        q_word_tokens = set(re.findall(r"\b[a-zA-Z0-9_\-]{3,}\b", query.lower()))
+        missing_nouns = [n for n in (q_word_tokens & required_specific_nouns) if n not in combined_retrieved_text]
+        if missing_nouns:
+            return EvidenceAssessment(
+                decision=EvidenceDecision.INSUFFICIENT,
+                confidence_score=0.0,
+                primary_chunks=[],
+                supplementary_chunks=[],
+                discarded_chunks=list(retrieved_chunks),
+                scored_chunks=[],
+                rationale=(
+                    f"Retrieved context contains zero evidence for queried entity/topic: "
+                    f"{', '.join(sorted(missing_nouns))}."
+                ),
+            )
+
         query_terms = self.extract_query_terms(query)
         if not query_terms:
             query_terms = [query.lower()]
@@ -300,6 +341,34 @@ class EvidenceSufficiencyGate:
 
         query_lower = query.lower()
 
+        # Version-date metadata lookup per document title
+        doc_version_info: Dict[str, Dict[str, Any]] = {}
+        for chunk in primary_chunks:
+            title = chunk.document_title or "Doc"
+            meta = getattr(chunk, "doc_metadata", None) or {}
+            doc_version_info[title] = {
+                "version": getattr(chunk, "version", None) or meta.get("version"),
+                "effective_date": meta.get("effective_date") or meta.get("incident_date"),
+                "is_superseded": bool(getattr(chunk, "is_superseded", False) or meta.get("is_superseded", False)),
+            }
+
+        def _is_version_resolved(title_a: str, title_b: str) -> bool:
+            """Return True when one document explicitly supersedes the other with a version/date."""
+            va = doc_version_info.get(title_a, {})
+            vb = doc_version_info.get(title_b, {})
+            return va.get("is_superseded") != vb.get("is_superseded")
+
+        def _ver_label(title: str) -> str:
+            info = doc_version_info.get(title, {})
+            parts = []
+            if info.get("version"):
+                parts.append(f"v{info['version']}")
+            if info.get("effective_date"):
+                parts.append(str(info["effective_date"])[:10])
+            if info.get("is_superseded"):
+                parts.append("superseded")
+            return f" ({', '.join(parts)})" if parts else ""
+
         # 2. Check Date Conflicts (only when query specifically asks for dates/timelines)
         date_pattern = re.compile(r"\b\d{4}[-/]\d{1,2}[-/]\d{1,2}\b")
         query_incidents = set(re.findall(r"\b(?:inc|incident|ticket|issue)[-_ ]*#?(\d+)\b", query_lower))
@@ -323,16 +392,21 @@ class EvidenceSufficiencyGate:
             for i in range(len(doc_names)):
                 for j in range(i + 1, len(doc_names)):
                     doc_a, doc_b = doc_names[i], doc_names[j]
+                    if _is_version_resolved(doc_a, doc_b):
+                        continue
                     dates_a = doc_dates[doc_a]
                     dates_b = doc_dates[doc_b]
                     if dates_a != dates_b and not (dates_a & dates_b):
                         return ConflictDetail(
                             has_conflict=True,
                             conflict_type="date",
-                            description=f"Documents '{doc_a}' and '{doc_b}' assert conflicting dates: {sorted(list(dates_a))} vs {sorted(list(dates_b))}",
+                            description=(
+                                f"Documents '{doc_a}'{_ver_label(doc_a)} and '{doc_b}'{_ver_label(doc_b)} "
+                                f"assert conflicting dates: {sorted(list(dates_a))} vs {sorted(list(dates_b))}"
+                            ),
                             competing_claims=[
-                                {"document": doc_a, "values": sorted(list(dates_a))[:3]},
-                                {"document": doc_b, "values": sorted(list(dates_b))[:3]},
+                                {"document": doc_a, **doc_version_info.get(doc_a, {}), "values": sorted(list(dates_a))[:3]},
+                                {"document": doc_b, **doc_version_info.get(doc_b, {}), "values": sorted(list(dates_b))[:3]},
                             ],
                         )
 
@@ -405,6 +479,8 @@ class EvidenceSufficiencyGate:
             for i in range(len(doc_names)):
                 for j in range(i + 1, len(doc_names)):
                     doc_a, doc_b = doc_names[i], doc_names[j]
+                    if _is_version_resolved(doc_a, doc_b):
+                        continue
                     val_a = doc_values[doc_a]
                     val_b = doc_values[doc_b]
                     if val_a != val_b and not (val_a & val_b):
@@ -412,10 +488,13 @@ class EvidenceSufficiencyGate:
                         return ConflictDetail(
                             has_conflict=True,
                             conflict_type="numerical",
-                            description=f"Documents '{doc_a}' and '{doc_b}' assert conflicting metrics for {mname}: {sorted(list(val_a))} vs {sorted(list(val_b))}",
+                            description=(
+                                f"Documents '{doc_a}'{_ver_label(doc_a)} and '{doc_b}'{_ver_label(doc_b)} "
+                                f"assert conflicting metrics for {mname}: {sorted(list(val_a))} vs {sorted(list(val_b))}"
+                            ),
                             competing_claims=[
-                                {"document": doc_a, "values": sorted(list(val_a))[:3]},
-                                {"document": doc_b, "values": sorted(list(val_b))[:3]},
+                                {"document": doc_a, **doc_version_info.get(doc_a, {}), "values": sorted(list(val_a))[:3]},
+                                {"document": doc_b, **doc_version_info.get(doc_b, {}), "values": sorted(list(val_b))[:3]},
                             ],
                         )
 

@@ -10,7 +10,7 @@
 
 ## 1. Executive Summary
 
-This report documents the end-to-end engineering lifecycle of the **Engineering Intelligence Platform (EIP)**, a production-grade enterprise document intelligence and technical investigation system. The project was executed through an autonomous and collaborative software engineering process utilizing AI-assisted development tools under rigorous engineering supervision, automated testing, and independent quality audits.
+This report documents the end-to-end engineering lifecycle of the **Engineering Intelligence Platform (EIP)**, an enterprise document intelligence and technical investigation system (demo/pilot baseline prior to the Phase 0–5 production roadmap). The project was executed through an autonomous and collaborative software engineering process utilizing AI-assisted development tools under rigorous engineering supervision, automated testing, and independent quality audits.
 
 In compliance with the technical assessment guidelines, this document provides complete disclosure of development phases, architectural trade-offs, AI tools utilized, tasks delegated, independent engineering decisions made, bugs identified and resolved, and an honest evaluation of verification boundaries.
 

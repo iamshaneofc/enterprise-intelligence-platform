@@ -39,7 +39,7 @@ We implement a **Normalized 4-Table Evaluation Schema**:
   - *Cons:* Duplicates question text and configuration across every run, leading to data inconsistencies when question text is refined.
 
 ## Rationale
-Normalizing datasets, questions, runs, and results into relational tables provides a production-grade benchmarking platform:
+Normalizing datasets, questions, runs, and results into relational tables provides a structured benchmarking platform:
 - The frontend can render historical trend charts (e.g., Faithfulness over time).
 - Automated CI/CD test scripts can query `SELECT * FROM evaluation_runs ORDER BY created_at DESC LIMIT 2` to verify that a code change did not cause regression.
 - Reviewers can inspect granular question-level evidence directly via REST APIs.

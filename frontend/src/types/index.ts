@@ -68,6 +68,10 @@ export interface Citation {
   chunk_id: string;
   snippet: string;
   score: number;
+  version?: string | null;
+  effective_date?: string | null;
+  is_superseded?: boolean;
+  rerank_score?: number | null;
 }
 
 export interface SearchResultItem {
@@ -78,6 +82,11 @@ export interface SearchResultItem {
   score: number;
   chunk_index: number;
   metadata: Record<string, any>;
+  rrf_score?: number | null;
+  rerank_score?: number | null;
+  freshness_boost?: number | null;
+  is_superseded?: boolean;
+  version?: string | null;
 }
 
 export interface SearchResponse {
@@ -85,6 +94,7 @@ export interface SearchResponse {
   mode: "hybrid" | "dense" | "sparse";
   results: SearchResultItem[];
   total_results: number;
+  trace?: any;
 }
 
 export interface ChatResponse {
@@ -97,6 +107,7 @@ export interface ChatResponse {
   model_used: string;
   provider_used: string;
   latency_ms: number;
+  trace?: any;
 }
 
 export interface MessageItem {
@@ -104,6 +115,7 @@ export interface MessageItem {
   role: "user" | "assistant" | "system";
   content: string;
   citations?: Citation[];
+  trace?: any;
   created_at: string;
 }
 

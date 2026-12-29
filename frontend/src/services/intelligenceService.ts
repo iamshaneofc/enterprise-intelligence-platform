@@ -1,4 +1,4 @@
-import { request } from "./api";
+import { request, API_BASE_URL, getAuthToken } from "./api";
 
 export interface CitationSnippet {
   document_id: string;
@@ -194,5 +194,19 @@ export const intelligenceService = {
     counts: { total: number; helpful: number; not_helpful: number };
   }> {
     return request(`/api/v1/workspaces/${workspaceId}/feedback`);
+  },
+
+  async exportFeedbackJsonl(workspaceId: string): Promise<string> {
+    const token = getAuthToken();
+    const res = await fetch(`${API_BASE_URL}/api/v1/workspaces/${workspaceId}/feedback/export`, {
+      method: "GET",
+      headers: {
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+    });
+    if (!res.ok) {
+      throw new Error(`Export failed with status ${res.status}`);
+    }
+    return res.text();
   },
 };

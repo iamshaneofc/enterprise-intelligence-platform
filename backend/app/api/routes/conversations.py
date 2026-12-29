@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from backend.app.db.session import get_db
 from backend.app.models.user import User
+from backend.app.models.document import Document
 from backend.app.models.conversation import Conversation, Message, Citation
 from backend.app.api.dependencies import get_current_user, verify_workspace_access
 from backend.app.schemas.chat import ConversationResponse, MessageResponse, CitationResponse
@@ -12,27 +13,45 @@ from backend.app.schemas.chat import ConversationResponse, MessageResponse, Cita
 router = APIRouter(prefix="/workspaces/{workspace_id}/conversations", tags=["Conversations"])
 
 
-def _build_conversation_response(conv: Conversation) -> ConversationResponse:
+def _build_conversation_response(conv: Conversation, db: Session = None) -> ConversationResponse:
     """Build a ConversationResponse from a Conversation ORM object with messages and citations."""
+    doc_lookup = {}
+    if db is not None:
+        doc_ids = {c.document_id for msg in conv.messages for c in msg.citations}
+        if doc_ids:
+            for d in db.query(Document).filter(Document.id.in_(doc_ids)).all():
+                doc_lookup[d.id] = d
+
     messages_out = []
     for msg in conv.messages:
-        cits = [
-            CitationResponse(
-                marker=c.citation_marker,
-                document_id=c.document_id,
-                document_title="Indexed Source",
-                chunk_id=c.chunk_id,
-                snippet=c.snippet,
-                score=c.score,
+        cits = []
+        for c in msg.citations:
+            doc = doc_lookup.get(c.document_id)
+            meta = (doc.doc_metadata if doc else {}) or {}
+            is_sup = bool(meta.get("is_superseded", False))
+            base_title = doc.title if doc else "Indexed Source"
+            title = f"{base_title} [Superseded]" if is_sup and "[Superseded]" not in base_title else base_title
+            cits.append(
+                CitationResponse(
+                    marker=c.citation_marker,
+                    document_id=c.document_id,
+                    document_title=title,
+                    chunk_id=c.chunk_id,
+                    snippet=c.snippet,
+                    score=c.score,
+                    version=str(meta.get("version")) if meta.get("version") is not None else None,
+                    effective_date=str(meta.get("effective_date") or meta.get("incident_date")) if (meta.get("effective_date") or meta.get("incident_date")) else None,
+                    is_superseded=is_sup,
+                )
             )
-            for c in msg.citations
-        ]
+        msg_meta = msg.msg_metadata or {}
         messages_out.append(
             MessageResponse(
                 id=msg.id,
                 role=msg.role,
                 content=msg.content,
                 citations=cits,
+                trace=msg_meta.get("retrieval_trace"),
                 created_at=msg.created_at,
             )
         )
@@ -63,7 +82,7 @@ def list_conversations(
         Conversation.user_id == current_user.id,
     ).order_by(Conversation.updated_at.desc()).all()
     
-    return [_build_conversation_response(conv) for conv in conversations]
+    return [_build_conversation_response(conv, db=db) for conv in conversations]
 
 
 @router.get("/{conversation_id}", response_model=ConversationResponse)
@@ -85,7 +104,7 @@ def get_conversation(
     if not conv:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found")
 
-    return _build_conversation_response(conv)
+    return _build_conversation_response(conv, db=db)
 
 
 @router.delete("/{conversation_id}", status_code=status.HTTP_204_NO_CONTENT)

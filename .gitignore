@@ -98,6 +98,15 @@ logs/
 .DS_Store
 Thumbs.db
 
+# Local developer scratch & operational scripts (never committed)
+docs/dev/scratch/
+docs/reports/EIP_PRODUCTION_END_TO_END_QA_REPORT.md
+scripts/*.cjs
+scripts/ssm_*.json
+scripts/inspect_session.py
+scripts/read_login_cache.py
+
+
 # Reference repositories and temporary scratch scripts
 reference_repos/
 check_tables_now.py

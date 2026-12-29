@@ -154,12 +154,14 @@ class LocalLexicalReranker(BaseReranker):
             title_cov = len(q_set & title_set) / max(len(q_set), 1)
             bigram_cov = len(q_bigrams & body_bigrams) / max(len(q_bigrams), 1) if q_bigrams else 0.0
             exact_phrase = 0.12 if (len(q_lower) >= 8 and q_lower in (c.content or "").lower()) else 0.0
+            is_heading_stub = len(body_toks) < 12
 
             # Weighted cross-signal score normalized roughly to [0, 1]
-            rerank_score = round(
-                min(0.55 * coverage + 0.25 * title_cov + 0.20 * bigram_cov + exact_phrase, 1.0),
-                5,
-            )
+            # Prevent ultra-short title-only heading chunks from beating full factual body chunks
+            raw_rerank = min(0.60 * coverage + 0.20 * title_cov + 0.20 * bigram_cov + exact_phrase, 1.0)
+            if is_heading_stub:
+                raw_rerank *= 0.65
+            rerank_score = round(raw_rerank, 5)
             boost, sup = (
                 compute_freshness_adjustment(c.doc_metadata)
                 if enable_freshness

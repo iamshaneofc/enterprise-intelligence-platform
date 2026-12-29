@@ -117,6 +117,7 @@ export const AIInvestigation: React.FC = () => {
         role: "assistant",
         content: response.answer,
         citations: response.citations,
+        trace: response.trace,
         created_at: new Date().toISOString(),
       };
 
@@ -404,6 +405,16 @@ export const AIInvestigation: React.FC = () => {
                           )}
                         </button>
                       </div>
+                      {msg.trace?.query_plan?.sub_queries && msg.trace.query_plan.sub_queries.length > 0 && (
+                        <div className="px-2.5 py-1.5 rounded-lg bg-slate-100/80 border border-slate-200/80 text-[10px] text-slate-600 space-y-0.5">
+                          <div className="font-semibold text-slate-700">
+                            Query Plan ({msg.trace.reranker_provider || "reranker"}):{" "}
+                            <span className="font-normal font-mono">
+                              {msg.trace.query_plan.sub_queries.join(" | ")}
+                            </span>
+                          </div>
+                        </div>
+                      )}
                       {currentWorkspace && (
                         <AnswerFeedbackBar
                           workspaceId={currentWorkspace.id}
@@ -527,10 +538,22 @@ export const AIInvestigation: React.FC = () => {
                         : "border-slate-200/90 shadow-2xs hover:border-slate-300"
                     }`}
                   >
-                    <div className="flex items-center justify-between">
-                      <span className="font-mono text-xs font-bold text-blue-600 bg-blue-50 px-2 py-0.5 rounded border border-blue-200">
-                        {cit.marker}
-                      </span>
+                    <div className="flex items-center justify-between gap-1.5">
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-mono text-xs font-bold text-blue-600 bg-blue-50 px-2 py-0.5 rounded border border-blue-200">
+                          {cit.marker}
+                        </span>
+                        {cit.version && (
+                          <span className="text-[10px] font-mono bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded">
+                            v{cit.version}
+                          </span>
+                        )}
+                        {cit.is_superseded && (
+                          <span className="text-[10px] font-semibold bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded">
+                            Superseded
+                          </span>
+                        )}
+                      </div>
                       <span className="text-[10px] font-mono text-slate-400">
                         score: {cit.score.toFixed(4)}
                       </span>

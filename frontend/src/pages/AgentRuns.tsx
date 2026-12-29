@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
 import { MarkdownRenderer } from "@/components/MarkdownRenderer";
+import { AnswerFeedbackBar } from "@/components/AnswerFeedbackBar";
 import {
   Bot,
   Plus,
@@ -332,6 +333,16 @@ export const AgentRuns: React.FC = () => {
                   </CardHeader>
                   <CardContent className="p-6 bg-slate-50/40">
                     <MarkdownRenderer content={selectedRun.final_output} />
+                    {currentWorkspace && (
+                      <div className="mt-4">
+                        <AnswerFeedbackBar
+                          workspaceId={currentWorkspace.id}
+                          question={selectedRun.task}
+                          answerPreview={selectedRun.final_output}
+                          sourceSurface="agent"
+                        />
+                      </div>
+                    )}
                   </CardContent>
                 </Card>
               )}
