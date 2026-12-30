@@ -9,6 +9,7 @@ from backend.app.models.feedback import AnswerFeedback
 from backend.app.models.connector import ConnectorConnection, ConnectorSyncRun
 from backend.app.models.audit import AuditLog
 from backend.app.models.governance import IngestionJob, IngestionManifest, FreshnessReview
+from backend.app.models.phase4 import ActionItem, VerifiedAnswer, WorkspaceAPIKey, ExecutiveBriefShare
 
 __all__ = [
     "User",
@@ -29,5 +30,9 @@ __all__ = [
     "IngestionJob",
     "IngestionManifest",
     "FreshnessReview",
+    "ActionItem",
+    "VerifiedAnswer",
+    "WorkspaceAPIKey",
+    "ExecutiveBriefShare",
 ]
 

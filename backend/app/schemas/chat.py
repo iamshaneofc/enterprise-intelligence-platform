@@ -85,6 +85,7 @@ class ChatResponse(BaseModel):
     provider_used: str
     latency_ms: int
     trace: Optional[Dict[str, Any]] = None
+    verified_answer: Optional[Dict[str, Any]] = None
 
 
 class MessageResponse(BaseModel):

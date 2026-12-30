@@ -9,7 +9,7 @@ from backend.app.core.logging import setup_logging, logger
 from backend.app.core.exceptions import EIPException, EntityNotFoundError
 from backend.app.core.rate_limit import RateLimitMiddleware
 from backend.app.db.session import init_db
-from backend.app.api.routes import health, auth, workspaces, documents, chat, conversations, agent, evaluation, intelligence, admin, governance
+from backend.app.api.routes import health, auth, workspaces, documents, chat, conversations, agent, evaluation, intelligence, admin, governance, phase4
 
 
 @asynccontextmanager
@@ -97,3 +97,4 @@ app.include_router(evaluation.router, prefix=settings.API_V1_STR)
 app.include_router(intelligence.router, prefix=settings.API_V1_STR)
 app.include_router(admin.router, prefix=settings.API_V1_STR)
 app.include_router(governance.router, prefix=settings.API_V1_STR)
+app.include_router(phase4.router, prefix=settings.API_V1_STR)

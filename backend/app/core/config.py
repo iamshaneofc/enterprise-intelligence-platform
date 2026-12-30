@@ -140,6 +140,15 @@ class Settings(BaseSettings):
     DEFAULT_RETENTION_DAYS: int = Field(default=365, ge=1)
     DEFAULT_DATA_RESIDENCY: str = Field(default="us-east-local")
     INGESTION_MAX_RETRIES: int = Field(default=3, ge=1, le=10)
+
+    # Phase 4 — Slack Surface, Public API & MCP Server (off/rate-limited by default)
+    SLACK_APP_ENABLED: bool = Field(default=False, description="Enable Slack app event webhook (mock/fixture mode)")
+    SLACK_USER_MAP: Dict[str, str] = Field(
+        default_factory=lambda: {"U_ALICE": "alice.sre@acme.io", "U_DEMO": "demo.incident@eip.local"},
+        description="Maps Slack user IDs to EIP user emails for ACL resolution",
+    )
+    PUBLIC_API_RATE_LIMIT_PER_MIN: int = Field(default=30, ge=1, le=1000)
+    MCP_ENABLED: bool = Field(default=False, description="Enable MCP server surface flags")
     ALLOWED_EXTENSIONS: List[str] = [".pdf", ".txt", ".md", ".csv", ".json", ".docx", ".xlsx", ".pptx", ".html", ".htm"]
 
     # Retrieval & RAG Parameters

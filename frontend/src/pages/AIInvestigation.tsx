@@ -118,6 +118,7 @@ export const AIInvestigation: React.FC = () => {
         content: response.answer,
         citations: response.citations,
         trace: response.trace,
+        verified_answer: response.verified_answer,
         created_at: new Date().toISOString(),
       };
 
@@ -351,6 +352,23 @@ export const AIInvestigation: React.FC = () => {
                           : "bg-blue-600 text-white font-medium shadow-xs"
                       }`}
                     >
+                      {/* Human-Approved Pinned Verified Answer */}
+                      {isAssistant && msg.verified_answer && (
+                        <div className="mb-3 p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-950 space-y-1">
+                          <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-emerald-800">
+                            <span className="flex items-center gap-1">
+                              <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+                              Verified Answer (Pinned)
+                            </span>
+                            <span className="font-mono text-[10px]">
+                              Approved by {msg.verified_answer.approved_by}
+                              {msg.verified_answer.expires_at ? ` · Exp ${msg.verified_answer.expires_at.slice(0, 10)}` : ""}
+                            </span>
+                          </div>
+                          <p className="text-xs text-emerald-900 whitespace-pre-wrap">{msg.verified_answer.answer_text}</p>
+                        </div>
+                      )}
+
                       {/* Abstention Banner */}
                       {isAssistant && isAbstain && (
                         <div className="mb-3 p-2.5 rounded-lg bg-amber-50 border border-amber-200 flex items-start gap-2 text-amber-800 text-xs">

@@ -25,11 +25,17 @@ import {
   Grid,
   Hourglass,
   Split,
+  Flame,
+  Radar,
+  ListChecks,
+  Columns,
+  FileSpreadsheet,
 } from "lucide-react";
+import { Phase4VisualTabs, Phase4VisualTab } from "@/components/Phase4VisualTabs";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 
-type TabId = "timeline" | "causal" | "confidence" | "search" | "coverage" | "decay" | "contradictions";
+type TabId = "timeline" | "causal" | "confidence" | "search" | "coverage" | "decay" | "contradictions" | Phase4VisualTab;
 
 const STAGE_STYLE: Record<string, string> = {
   trigger: "bg-rose-100 text-rose-700 border-rose-200",
@@ -223,6 +229,11 @@ export const VisualIntelligence: React.FC = () => {
     { id: "coverage", label: "Coverage Map", icon: Grid },
     { id: "decay", label: "Decay Forecast", icon: Hourglass },
     { id: "contradictions", label: "Contradiction Map", icon: Split },
+    { id: "heatmap", label: "Risk Heatmap", icon: Flame },
+    { id: "radar", label: "Recurrence Radar", icon: Radar },
+    { id: "actions", label: "Action Tracker", icon: ListChecks },
+    { id: "matrix", label: "Matrix", icon: Columns },
+    { id: "brief", label: "Exec Brief", icon: FileSpreadsheet },
   ];
 
   // Causal DAG layout columns
@@ -757,6 +768,15 @@ export const VisualIntelligence: React.FC = () => {
             </>
           )}
         </div>
+      )}
+
+      {/* TAB 8-12: Phase 4 Visual Completion */}
+      {wsId && ["heatmap", "radar", "actions", "matrix", "brief"].includes(tab) && (
+        <Phase4VisualTabs
+          workspaceId={wsId}
+          tab={tab as Phase4VisualTab}
+          onSelectCitation={(c) => setSelectedCitation(c)}
+        />
       )}
 
       {/* Shared Click-to-Source Citation Drawer */}

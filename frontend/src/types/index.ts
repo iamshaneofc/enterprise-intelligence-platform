@@ -116,6 +116,15 @@ export interface ChatResponse {
   provider_used: string;
   latency_ms: number;
   trace?: any;
+  verified_answer?: {
+    id: string;
+    question_pattern: string;
+    answer_text: string;
+    citations: any[];
+    approved_by: string;
+    approved_at: string | null;
+    expires_at: string | null;
+  } | null;
 }
 
 export interface MessageItem {
@@ -124,6 +133,7 @@ export interface MessageItem {
   content: string;
   citations?: Citation[];
   trace?: any;
+  verified_answer?: ChatResponse["verified_answer"];
   created_at: string;
 }
 

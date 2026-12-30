@@ -20,6 +20,8 @@ from backend.app.observability.langfuse_tracer import observe
 from backend.app.llm.base import LLMMessage
 from backend.app.llm.router import llm_router
 from backend.app.models.conversation import Conversation, Message, Citation
+from backend.app.models.document import Document
+from backend.app.models.phase4 import VerifiedAnswer
 from backend.app.schemas.chat import (
     SearchResponse,
     SearchResultItem,
@@ -28,7 +30,7 @@ from backend.app.schemas.chat import (
 )
 from backend.app.services.intent_classifier import intent_classifier, IntentType
 from backend.app.services.conversational_service import get_conversational_response, get_llm_conversational_response
-from backend.app.security.acl import UserACLContext
+from backend.app.security.acl import UserACLContext, acl_allows_document
 from backend.app.services.audit_service import record_audit_event
 
 
@@ -165,7 +167,15 @@ class RAGService:
             db.flush()
             conversation_id = conv.id
 
-        # 2. Retrieve evidence chunks with query plan, filters & reranker trace
+        # 2. Check for an approved, non-expired, ACL-permitted Verified Answer to pin
+        pinned_verified = self._find_matching_verified_answer(
+            query=query,
+            workspace_id=workspace_id,
+            user_acl=user_acl,
+            db=db,
+        )
+
+        # 2b. Retrieve evidence chunks with query plan, filters & reranker trace
         retrieved_chunks, retrieval_trace = hybrid_retriever.retrieve_with_trace(
             query=query,
             workspace_id=workspace_id,
@@ -251,6 +261,7 @@ class RAGService:
                 model_used=model_used,
                 provider_used=provider_used,
                 latency_ms=latency,
+                verified_answer=pinned_verified,
             )
 
         if assessment.decision == EvidenceDecision.CONFLICTING and assessment.conflict:
@@ -398,7 +409,71 @@ class RAGService:
             provider_used=llm_resp.provider,
             latency_ms=llm_resp.latency_ms,
             trace=retrieval_trace,
+            verified_answer=pinned_verified,
         )
+
+    def _find_matching_verified_answer(
+        self,
+        *,
+        query: str,
+        workspace_id: str,
+        user_acl: Optional[UserACLContext],
+        db: Session,
+    ) -> Optional[dict]:
+        """Match active non-expired VerifiedAnswer ONLY if all cited docs pass user_acl."""
+        import re
+        from datetime import datetime, timezone
+
+        if db is None:
+            return None
+        norm_q = re.sub(r"\s+", " ", re.sub(r"[^\w\s-]", " ", query.lower())).strip()
+        q_tokens = {t for t in norm_q.split() if len(t) > 2}
+        now = datetime.now(timezone.utc)
+
+        candidates = (
+            db.query(VerifiedAnswer)
+            .filter(VerifiedAnswer.workspace_id == workspace_id, VerifiedAnswer.is_active == True)  # noqa: E712
+            .order_by(VerifiedAnswer.approved_at.desc())
+            .all()
+        )
+        for va in candidates:
+            if va.expires_at:
+                exp = va.expires_at if va.expires_at.tzinfo else va.expires_at.replace(tzinfo=timezone.utc)
+                if exp < now:
+                    continue
+            v_tokens = {t for t in (va.normalized_question or "").split() if len(t) > 2}
+            exact_sub = va.normalized_question and (va.normalized_question in norm_q or norm_q in va.normalized_question)
+            jaccard = (len(q_tokens & v_tokens) / max(len(q_tokens | v_tokens), 1)) if q_tokens and v_tokens else 0.0
+            if not (exact_sub or jaccard >= 0.65):
+                continue
+
+            cited_ids = [c.get("document_id") for c in (va.citations_json or []) if isinstance(c, dict) and c.get("document_id")]
+            if cited_ids:
+                docs = db.query(Document).filter(Document.id.in_(cited_ids)).all()
+                by_id = {d.id: d for d in docs}
+                if any((did not in by_id) or not acl_allows_document(by_id[did], user_acl) for did in cited_ids):
+                    continue
+
+            record_audit_event(
+                db,
+                workspace_id=workspace_id,
+                user_id=user_acl.user_id if user_acl else None,
+                user_email=user_acl.email if user_acl else "system",
+                action="verified_answer_served",
+                query_text=query,
+                accessed_document_ids=cited_ids,
+                metadata={"verified_answer_id": va.id, "approved_by": va.approved_by},
+            )
+            return {
+                "id": va.id,
+                "question_pattern": va.question_pattern,
+                "answer_text": va.answer_text,
+                "citations": list(va.citations_json or []),
+                "approved_by": va.approved_by,
+                "approved_at": va.approved_at.isoformat() if va.approved_at else None,
+                "expires_at": va.expires_at.isoformat() if va.expires_at else None,
+            }
+        return None
 
     def _generate_conversational_response(
         self,
