@@ -83,7 +83,7 @@ curl -X POST http://127.0.0.1:8000/api/v1/auth/register \
 #### Response (`200 OK`):
 ```json
 {
-  "access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+  "access_token": "<jwt-access-token>",
   "token_type": "bearer",
   "expires_in": 3600
 }

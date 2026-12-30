@@ -1,10 +1,25 @@
 """Conversation, Message, and Citation database models."""
+import threading
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from sqlalchemy import Column, String, Integer, Float, DateTime, ForeignKey, Text, JSON
 from sqlalchemy.orm import relationship
 
 from backend.app.db.session import Base
+
+_TS_LOCK = threading.Lock()
+_LAST_TS: datetime | None = None
+
+
+def _monotonic_utc() -> datetime:
+    """Return a strictly increasing UTC timestamp to prevent tie-ordering collisions."""
+    global _LAST_TS
+    with _TS_LOCK:
+        now = datetime.now(timezone.utc)
+        if _LAST_TS is not None and now <= _LAST_TS:
+            now = _LAST_TS + timedelta(microseconds=1)
+        _LAST_TS = now
+        return now
 
 
 class Conversation(Base):
@@ -33,7 +48,7 @@ class Message(Base):
     content = Column(Text, nullable=False)
     token_count = Column(Integer, nullable=True)
     msg_metadata = Column(JSON, default=dict, nullable=False)
-    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
+    created_at = Column(DateTime, default=_monotonic_utc, nullable=False)
 
     conversation = relationship("Conversation", back_populates="messages")
     citations = relationship("Citation", back_populates="message", cascade="all, delete-orphan")

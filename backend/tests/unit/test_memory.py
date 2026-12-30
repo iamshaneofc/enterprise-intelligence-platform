@@ -1,4 +1,5 @@
 """Unit tests for conversational memory and query reformulation."""
+from datetime import datetime, timedelta, timezone
 from sqlalchemy.orm import Session
 from backend.app.models.user import User
 from backend.app.models.workspace import Workspace
@@ -35,13 +36,15 @@ def test_memory_sliding_window(db_session: Session):
     db_session.add(conv)
     db_session.flush()
 
-    # Add 10 messages
+    # Add 10 messages with sequential timestamps
+    base_ts = datetime(2026, 1, 1, tzinfo=timezone.utc)
     for i in range(10):
         role = "user" if i % 2 == 0 else "assistant"
         msg = Message(
             conversation_id=conv.id,
             role=role,
             content=f"Message {i}",
+            created_at=base_ts + timedelta(seconds=i),
         )
         db_session.add(msg)
     db_session.commit()

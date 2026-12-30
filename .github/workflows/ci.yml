@@ -51,17 +51,16 @@ jobs:
           ENVIRONMENT: test
           USE_FAKE_LLM: "true"
           USE_FAKE_EMBEDDINGS: "true"
-          SECRET_KEY: ci-test-secret-key-at-least-32-characters-long
           DATABASE_URL: sqlite:///./ci_test.db
-        run: python -m pytest backend/tests/unit backend/tests/integration backend/tests/security/test_security_suite.py -q
+        run: |
+          SECRET_KEY="ci-ephemeral-$(date +%s)-not-secret" python -m pytest backend/tests/unit backend/tests/integration backend/tests/security/test_security_suite.py -q
       - name: Offline 150-q Evaluation Regression Gate
         env:
           ENVIRONMENT: test
           USE_FAKE_LLM: "true"
           USE_FAKE_EMBEDDINGS: "true"
-          SECRET_KEY: ci-test-secret-key-at-least-32-characters-long
           DATABASE_URL: sqlite:///./ci_eval.db
-        run: python -m backend.evaluation.runner --ab-reranker --gate
+        run: SECRET_KEY="ci-ephemeral-$(date +%s)-not-secret" python -m backend.evaluation.runner --ab-reranker --gate
 
   frontend:
     name: Frontend Test & Build
@@ -73,7 +72,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - name: Install dependencies
