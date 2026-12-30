@@ -281,6 +281,20 @@ export const KnowledgeBase: React.FC = () => {
                           <span className="text-[10px] text-slate-400 font-mono block mt-0.5">
                             {doc.filename}
                           </span>
+                          {(doc.acl_visibility === "restricted" || doc.doc_metadata?.source) && (
+                            <div className="flex items-center gap-1.5 mt-1 flex-wrap">
+                              {doc.doc_metadata?.source && (
+                                <Badge variant="neutral" size="sm">
+                                  {String(doc.doc_metadata.source)}
+                                </Badge>
+                              )}
+                              {doc.acl_visibility === "restricted" && (
+                                <Badge variant="warning" size="sm">
+                                  Restricted ACL
+                                </Badge>
+                              )}
+                            </div>
+                          )}
                         </div>
                       </td>
                       <td className="px-4 py-4 uppercase font-mono text-[11px] text-slate-500">

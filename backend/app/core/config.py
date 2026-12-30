@@ -99,6 +99,40 @@ class Settings(BaseSettings):
     ENABLE_FRESHNESS_BOOST: bool = Field(default=True, description="Rank newer/non-superseded versions ahead of stale docs")
     ENABLE_OCR: bool = Field(default=False, description="Optional OCR path for scanned PDFs (OFF by default)")
     EVAL_USE_LLM_JUDGE: bool = Field(default=False, description="Optional live LLM judge for evaluation (offline default)")
+
+    # Phase 2 — Connectors, Per-Document ACLs & OIDC SSO (all disabled/offline by default)
+    ALLOW_ADMIN_ACL_BYPASS: bool = Field(
+        default=False,
+        description="Whether workspace admins bypass per-document source ACLs (False by default)",
+    )
+    CONNECTOR_ENCRYPTION_KEY: Optional[str] = Field(
+        default=None,
+        description="Optional encryption secret for connector OAuth tokens (falls back to SECRET_KEY hash)",
+    )
+    CONNECTOR_MOCK_MODE: bool = Field(
+        default=True,
+        description="Use offline fixture/mock payloads for connectors instead of live third-party APIs",
+    )
+    CONNECTOR_GITHUB_ENABLED: bool = Field(default=False)
+    CONNECTOR_SLACK_ENABLED: bool = Field(default=False)
+    CONNECTOR_JIRA_ENABLED: bool = Field(default=False)
+    CONNECTOR_CONFLUENCE_ENABLED: bool = Field(default=False)
+    CONNECTOR_GOOGLE_DRIVE_ENABLED: bool = Field(default=False)
+
+    OIDC_ENABLED: bool = Field(default=False, description="Config-driven OIDC SSO login (OFF by default)")
+    OIDC_ISSUER: Optional[str] = Field(default=None)
+    OIDC_CLIENT_ID: Optional[str] = Field(default=None)
+    OIDC_CLIENT_SECRET: Optional[str] = Field(default=None)
+    OIDC_REDIRECT_URI: Optional[str] = Field(default=None)
+    OIDC_GROUP_ACL_MAP: Dict[str, List[str]] = Field(
+        default_factory=lambda: {
+            "idp-sre": ["sre-oncall"],
+            "idp-security": ["security-response"],
+            "idp-payments": ["payments-eng"],
+            "idp-platform": ["platform-eng"],
+        },
+        description="Maps IdP group names to normalized EIP ACL group slugs",
+    )
     ALLOWED_EXTENSIONS: List[str] = [".pdf", ".txt", ".md", ".csv", ".json", ".docx", ".xlsx", ".pptx", ".html", ".htm"]
 
     # Retrieval & RAG Parameters

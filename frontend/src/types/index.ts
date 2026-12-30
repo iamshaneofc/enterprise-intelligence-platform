@@ -10,6 +10,8 @@ export interface User {
   full_name: string;
   role: UserRole;
   is_active: boolean;
+  acl_groups?: string[];
+  auth_provider?: string;
   created_at: string;
 }
 
@@ -43,6 +45,12 @@ export interface DocumentItem {
   chunk_count: number;
   error_message?: string | null;
   doc_metadata: Record<string, any>;
+  connector_id?: string | null;
+  external_id?: string | null;
+  source_version?: string | null;
+  acl_visibility?: "workspace" | "restricted" | string;
+  acl_allowed_users?: string[];
+  acl_allowed_groups?: string[];
   created_at: string;
   updated_at: string;
 }

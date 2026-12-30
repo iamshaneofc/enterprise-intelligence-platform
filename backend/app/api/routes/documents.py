@@ -8,6 +8,8 @@ from sqlalchemy.orm import Session
 from backend.app.db.session import get_db
 from backend.app.models.user import User
 from backend.app.api.dependencies import get_current_user, verify_workspace_access
+from backend.app.security.acl import acl_allows_document, build_acl_context
+from backend.app.services.audit_service import record_audit_event
 from backend.app.services.document_service import document_service
 from backend.app.schemas.document import DocumentResponse, DocumentUploadResponse, ChunkResponse
 from backend.app.core.config import settings
@@ -81,9 +83,33 @@ def list_documents(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """List all documents indexed in the given workspace."""
+    """List all ACL-accessible documents indexed in the given workspace."""
     verify_workspace_access(workspace_id, current_user, db)
-    return document_service.list_workspace_documents(workspace_id, db)
+    return document_service.list_workspace_documents(
+        workspace_id, db, user_acl=build_acl_context(current_user)
+    )
+
+
+def _get_acl_checked_doc(workspace_id: str, document_id: str, current_user: User, db: Session):
+    doc = document_service.get_document(document_id, db)
+    if doc.workspace_id != workspace_id or getattr(doc, "is_deleted", False):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found in workspace")
+    ctx = build_acl_context(current_user)
+    if not acl_allows_document(doc, ctx):
+        record_audit_event(
+            db,
+            workspace_id=workspace_id,
+            user_id=current_user.id,
+            user_email=current_user.email,
+            action="acl_denied",
+            denied_document_ids=[document_id],
+            metadata={"surface": "documents_api"},
+        )
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied by source document ACL",
+        )
+    return doc
 
 
 @router.get("/{document_id}", response_model=DocumentResponse)
@@ -95,7 +121,7 @@ def get_document(
 ):
     """Retrieve document details and status by ID."""
     verify_workspace_access(workspace_id, current_user, db)
-    return document_service.get_document(document_id, db)
+    return _get_acl_checked_doc(workspace_id, document_id, current_user, db)
 
 
 @router.get("/{document_id}/chunks", response_model=List[ChunkResponse])
@@ -107,10 +133,16 @@ def get_document_chunks(
 ):
     """Retrieve all chunks and structural metadata generated for a document."""
     verify_workspace_access(workspace_id, current_user, db)
-    # Ensure document belongs to workspace
-    doc = document_service.get_document(document_id, db)
-    if doc.workspace_id != workspace_id:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found in workspace")
+    _get_acl_checked_doc(workspace_id, document_id, current_user, db)
+    record_audit_event(
+        db,
+        workspace_id=workspace_id,
+        user_id=current_user.id,
+        user_email=current_user.email,
+        action="document_access",
+        accessed_document_ids=[document_id],
+        metadata={"surface": "chunks"},
+    )
     return document_service.get_document_chunks(document_id, db)
 
 
@@ -123,9 +155,16 @@ def download_document(
 ):
     """Download the original uploaded document file."""
     verify_workspace_access(workspace_id, current_user, db)
-    doc = document_service.get_document(document_id, db)
-    if doc.workspace_id != workspace_id:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found in workspace")
+    doc = _get_acl_checked_doc(workspace_id, document_id, current_user, db)
+    record_audit_event(
+        db,
+        workspace_id=workspace_id,
+        user_id=current_user.id,
+        user_email=current_user.email,
+        action="document_access",
+        accessed_document_ids=[document_id],
+        metadata={"surface": "download"},
+    )
 
     file_path = doc.file_path
     if not file_path or not os.path.exists(file_path):
@@ -171,9 +210,7 @@ def reindex_document(
 ):
     """Re-parse, re-chunk, and re-embed an existing document using the configured embedding provider."""
     verify_workspace_access(workspace_id, current_user, db)
-    doc = document_service.get_document(document_id, db)
-    if doc.workspace_id != workspace_id:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found in workspace")
+    _get_acl_checked_doc(workspace_id, document_id, current_user, db)
     return document_service.reindex_document(document_id, db)
 
 
@@ -186,9 +223,7 @@ def delete_document(
 ):
     """Delete a document and all associated chunks."""
     verify_workspace_access(workspace_id, current_user, db)
-    doc = document_service.get_document(document_id, db)
-    if doc.workspace_id != workspace_id:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found in workspace")
+    _get_acl_checked_doc(workspace_id, document_id, current_user, db)
     document_service.delete_document(document_id, db)
     return None
 

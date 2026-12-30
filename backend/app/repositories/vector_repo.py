@@ -2,7 +2,7 @@
 import math
 import re
 import numpy as np
-from typing import List, Tuple, Optional, Set
+from typing import List, Tuple, Optional, Set, Sequence
 from sqlalchemy.orm import Session
 from sqlalchemy import text
 
@@ -60,19 +60,20 @@ class VectorRepository:
         top_k: int,
         db: Session,
         document_id: Optional[str] = None,
+        allowed_document_ids: Optional[Sequence[str]] = None,
     ) -> List[Tuple[Chunk, float]]:
         """
-        Execute dense vector similarity search scoped to workspace.
+        Execute dense vector similarity search scoped to workspace and pre-filtered document ACLs.
         Uses native pgvector if on PostgreSQL, or vectorized NumPy fallback on SQLite.
         Returns list of (Chunk, similarity_score) sorted descending by score.
         """
+        if allowed_document_ids is not None and len(allowed_document_ids) == 0:
+            return []
+
         dialect_name = db.bind.dialect.name if db.bind else ""
         
         if dialect_name == "postgresql":
             try:
-                # Native PostgreSQL pgvector cosine distance: 1 - (embedding <=> query)
-                # Select all chunk fields to avoid N+1 queries
-                # Cast the query vector to vector type for pgvector
                 query_str = """
                     SELECT c.id, c.document_id, c.workspace_id, c.chunk_index, 
                            c.content, c.chunk_metadata, c.embedding, c.created_at,
@@ -84,12 +85,14 @@ class VectorRepository:
                 if document_id:
                     query_str += " AND c.document_id = :document_id"
                     params["document_id"] = document_id
+                if allowed_document_ids is not None:
+                    query_str += " AND c.document_id = ANY(:allowed_document_ids)"
+                    params["allowed_document_ids"] = list(allowed_document_ids)
                 query_str += " ORDER BY c.embedding <=> CAST(:query_vec AS vector) ASC LIMIT :top_k"
                 
                 rows = db.execute(text(query_str), params).fetchall()
                 results = []
                 for row in rows:
-                    # Construct Chunk object from row data (avoid N+1 query)
                     chunk = Chunk(
                         id=row[0],
                         document_id=row[1],
@@ -109,6 +112,8 @@ class VectorRepository:
         query = db.query(Chunk).filter(Chunk.workspace_id == workspace_id)
         if document_id:
             query = query.filter(Chunk.document_id == document_id)
+        if allowed_document_ids is not None:
+            query = query.filter(Chunk.document_id.in_(list(allowed_document_ids)))
         chunks = query.all()
 
         scored_chunks: List[Tuple[Chunk, float]] = []
@@ -127,11 +132,15 @@ class VectorRepository:
         top_k: int,
         db: Session,
         document_id: Optional[str] = None,
+        allowed_document_ids: Optional[Sequence[str]] = None,
     ) -> List[Tuple[Chunk, float]]:
         """
-        Execute sparse lexical BM25-style keyword search over chunk contents.
+        Execute sparse lexical BM25-style keyword search over ACL-permitted chunk contents.
         Returns list of (Chunk, bm25_score) sorted descending.
         """
+        if allowed_document_ids is not None and len(allowed_document_ids) == 0:
+            return []
+
         raw_tokens = _tokenize_text(query)
         filtered_terms = [t for t in raw_tokens if t not in _LEXICAL_STOPWORDS and len(t) > 2]
         terms = filtered_terms if filtered_terms else raw_tokens
@@ -141,6 +150,8 @@ class VectorRepository:
         base_query = db.query(Chunk).filter(Chunk.workspace_id == workspace_id)
         if document_id:
             base_query = base_query.filter(Chunk.document_id == document_id)
+        if allowed_document_ids is not None:
+            base_query = base_query.filter(Chunk.document_id.in_(list(allowed_document_ids)))
         chunks = base_query.all()
 
         if not chunks:

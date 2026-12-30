@@ -6,6 +6,8 @@ from backend.app.models.conversation import Conversation, Message, Citation
 from backend.app.models.agent import AgentRun, AgentToolExecution
 from backend.app.models.llm_log import LLMLog
 from backend.app.models.feedback import AnswerFeedback
+from backend.app.models.connector import ConnectorConnection, ConnectorSyncRun
+from backend.app.models.audit import AuditLog
 
 __all__ = [
     "User",
@@ -20,5 +22,8 @@ __all__ = [
     "AgentToolExecution",
     "LLMLog",
     "AnswerFeedback",
+    "ConnectorConnection",
+    "ConnectorSyncRun",
+    "AuditLog",
 ]
 

@@ -1,9 +1,10 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import { useAuth } from "@/context/AuthContext";
+import { authService } from "@/services/authService";
 import { Input } from "@/components/ui/Input";
 import { Button } from "@/components/ui/Button";
-import { Database, AlertCircle, ArrowRight, ShieldCheck } from "lucide-react";
+import { Database, AlertCircle, ArrowRight, ShieldCheck, KeyRound } from "lucide-react";
 
 export const Login: React.FC = () => {
   const { login, demoLogin } = useAuth();
@@ -15,6 +16,11 @@ export const Login: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isDemoLoading, setIsDemoLoading] = useState(false);
+  const [oidcEnabled, setOidcEnabled] = useState(false);
+
+  useEffect(() => {
+    authService.getOidcConfig().then((cfg) => setOidcEnabled(Boolean(cfg.enabled)));
+  }, []);
 
   const from = (location.state as any)?.from?.pathname || "/";
 
@@ -91,6 +97,24 @@ export const Login: React.FC = () => {
           <Button type="submit" className="w-full mt-2" size="lg" isLoading={isLoading}>
             Sign In to Workspace
           </Button>
+          {oidcEnabled && (
+            <Button
+              type="button"
+              variant="secondary"
+              className="w-full mt-2"
+              onClick={async () => {
+                try {
+                  const res = await authService.startOidcLogin();
+                  window.location.href = res.authorize_url;
+                } catch (err: any) {
+                  setError(err?.message || "OIDC SSO unavailable");
+                }
+              }}
+            >
+              <KeyRound className="w-4 h-4 mr-2 text-blue-600" />
+              Continue with Enterprise OIDC SSO
+            </Button>
+          )}
         </form>
 
         {/* Server-side one-click demo access — zero passwords in frontend bundle */}

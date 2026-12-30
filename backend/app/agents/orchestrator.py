@@ -15,6 +15,8 @@ from backend.app.agents.tools import tool_registry
 from backend.app.observability.langfuse_tracer import observe
 from backend.app.llm.base import LLMMessage
 from backend.app.llm.router import llm_router
+from backend.app.security.acl import UserACLContext
+from backend.app.services.audit_service import record_audit_event
 
 
 T = TypeVar('T')
@@ -253,6 +255,7 @@ class AgentOrchestrator:
         conversation_id: Optional[str] = None,
         max_steps: Optional[int] = None,
         db: Session = None,
+        user_acl: Optional[UserACLContext] = None,
     ) -> AgentRun:
         """Execute autonomous investigation loop with timeout enforcement."""
         steps_limit = max_steps or self.max_steps
@@ -382,6 +385,7 @@ Choose the next action in strict JSON format:"""
                         tool_input=action_input,
                         workspace_id=workspace_id,
                         db=db,
+                        user_acl=user_acl,
                     )
                 except TimeoutError:
                     logger.error(f"AgentRun {agent_run.id}: Tool '{action_name}' timed out")
@@ -439,6 +443,25 @@ Choose the next action in strict JSON format:"""
             agent_run.completed_at = datetime.now(timezone.utc)
             db.commit()
             db.refresh(agent_run)
+
+            accessed_doc_ids = []
+            for step_item in scratchpad:
+                out_data = (step_item.get("output") or {}).get("data") or {}
+                for r in out_data.get("results", []):
+                    if r.get("document_id"):
+                        accessed_doc_ids.append(r["document_id"])
+                for did in out_data.get("document_ids", []):
+                    accessed_doc_ids.append(did)
+            record_audit_event(
+                db,
+                workspace_id=workspace_id,
+                user_id=user_id,
+                user_email=user_acl.email if user_acl else user_id,
+                action="agent_investigation",
+                query_text=task,
+                accessed_document_ids=accessed_doc_ids,
+                metadata={"agent_run_id": agent_run.id, "steps": len(scratchpad)},
+            )
 
             return agent_run
 

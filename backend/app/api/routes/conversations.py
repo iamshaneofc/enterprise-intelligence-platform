@@ -1,5 +1,5 @@
 """Conversational session management endpoints."""
-from typing import List
+from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session, joinedload
 
@@ -9,12 +9,17 @@ from backend.app.models.document import Document
 from backend.app.models.conversation import Conversation, Message, Citation
 from backend.app.api.dependencies import get_current_user, verify_workspace_access
 from backend.app.schemas.chat import ConversationResponse, MessageResponse, CitationResponse
+from backend.app.security.acl import UserACLContext, acl_allows_document, build_acl_context
 
 router = APIRouter(prefix="/workspaces/{workspace_id}/conversations", tags=["Conversations"])
 
 
-def _build_conversation_response(conv: Conversation, db: Session = None) -> ConversationResponse:
-    """Build a ConversationResponse from a Conversation ORM object with messages and citations."""
+def _build_conversation_response(
+    conv: Conversation,
+    db: Session = None,
+    user_acl: Optional[UserACLContext] = None,
+) -> ConversationResponse:
+    """Build a ConversationResponse, redacting citations whose source ACL was later revoked."""
     doc_lookup = {}
     if db is not None:
         doc_ids = {c.document_id for msg in conv.messages for c in msg.citations}
@@ -27,6 +32,19 @@ def _build_conversation_response(conv: Conversation, db: Session = None) -> Conv
         cits = []
         for c in msg.citations:
             doc = doc_lookup.get(c.document_id)
+            if doc is not None and not acl_allows_document(doc, user_acl):
+                cits.append(
+                    CitationResponse(
+                        marker=c.citation_marker,
+                        document_id=c.document_id,
+                        document_title="[Access Revoked]",
+                        chunk_id=c.chunk_id,
+                        snippet="[Source excerpt withheld by document ACL]",
+                        score=0.0,
+                        is_superseded=False,
+                    )
+                )
+                continue
             meta = (doc.doc_metadata if doc else {}) or {}
             is_sup = bool(meta.get("is_superseded", False))
             base_title = doc.title if doc else "Indexed Source"
@@ -82,7 +100,8 @@ def list_conversations(
         Conversation.user_id == current_user.id,
     ).order_by(Conversation.updated_at.desc()).all()
     
-    return [_build_conversation_response(conv, db=db) for conv in conversations]
+    user_acl = build_acl_context(current_user)
+    return [_build_conversation_response(conv, db=db, user_acl=user_acl) for conv in conversations]
 
 
 @router.get("/{conversation_id}", response_model=ConversationResponse)
@@ -104,7 +123,7 @@ def get_conversation(
     if not conv:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found")
 
-    return _build_conversation_response(conv, db=db)
+    return _build_conversation_response(conv, db=db, user_acl=build_acl_context(current_user))
 
 
 @router.delete("/{conversation_id}", status_code=status.HTTP_204_NO_CONTENT)

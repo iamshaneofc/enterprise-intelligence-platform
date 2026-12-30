@@ -15,6 +15,7 @@ import {
   Menu,
   X,
   ShieldCheck,
+  Lock,
   CheckCircle2,
   AlertCircle,
   Database,
@@ -56,6 +57,7 @@ export const AppLayout: React.FC = () => {
     { name: "Agent Runs", path: "/agents", icon: Bot },
     { name: "Conversations", path: "/conversations", icon: MessageSquare },
     { name: "Evaluation", path: "/evaluation", icon: BarChart3 },
+    { name: "Admin & ACLs", path: "/admin", icon: Lock },
     { name: "Settings", path: "/settings", icon: Settings },
   ];
 

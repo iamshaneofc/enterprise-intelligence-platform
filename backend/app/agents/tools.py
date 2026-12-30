@@ -1,12 +1,14 @@
 """Agent Tool Trio with graceful error recovery."""
 import time
 import json
-from typing import Dict, Any, Callable, List
+from typing import Dict, Any, Callable, List, Optional
 from sqlalchemy.orm import Session
 from pydantic import BaseModel, Field, ValidationError
 
 from backend.app.retrieval.hybrid import hybrid_retriever
 from backend.app.models.chunk import Chunk
+from backend.app.models.document import Document
+from backend.app.security.acl import UserACLContext, acl_allows_document
 from backend.app.core.config import settings
 from backend.app.core.exceptions import AgentExecutionError
 
@@ -76,8 +78,9 @@ class AgentToolRegistry:
         tool_input: Dict[str, Any],
         workspace_id: str,
         db: Session,
+        user_acl: Optional[UserACLContext] = None,
     ) -> Dict[str, Any]:
-        """Execute tool safely with input validation, intercepting exceptions and returning graceful JSON errors."""
+        """Execute tool safely with input validation and pre-retrieval ACL enforcement."""
         tool_fn = self.tools.get(tool_name)
         if not tool_fn:
             return {"ok": False, "error": f"Tool '{tool_name}' is not recognized"}
@@ -92,7 +95,7 @@ class AgentToolRegistry:
                 return {"ok": False, "error": f"Invalid tool input: {e.errors()}"}
 
         try:
-            return tool_fn(tool_input, workspace_id, db)
+            return tool_fn(tool_input, workspace_id, db, user_acl=user_acl)
         except Exception as e:
             return {"ok": False, "error": f"Tool execution failed: {str(e)}"}
 
@@ -101,8 +104,9 @@ class AgentToolRegistry:
         tool_input: Dict[str, Any],
         workspace_id: str,
         db: Session,
+        user_acl: Optional[UserACLContext] = None,
     ) -> Dict[str, Any]:
-        """Tool 1: Knowledge Base Search."""
+        """Tool 1: Knowledge Base Search (pre-retrieval ACL filtered)."""
         query = tool_input.get("query", "")
         if not query:
             return {"ok": False, "error": "Query parameter is required"}
@@ -114,11 +118,13 @@ class AgentToolRegistry:
             top_k=top_k,
             mode="hybrid",
             db=db,
+            user_acl=user_acl,
         )
 
         results = [
             {
                 "chunk_id": r.chunk.id,
+                "document_id": r.chunk.document_id,
                 "document_title": r.document_title,
                 "score": r.score,
                 "snippet": r.chunk.content[:250],
@@ -132,23 +138,43 @@ class AgentToolRegistry:
         tool_input: Dict[str, Any],
         workspace_id: str,
         db: Session,
+        user_acl: Optional[UserACLContext] = None,
     ) -> Dict[str, Any]:
-        """Tool 2: Deep Document Analysis."""
+        """Tool 2: Deep Document Analysis (enforces source document ACLs)."""
         target = tool_input.get("target", "")
         if not target:
             return {"ok": False, "error": "Target concept is required"}
 
-        # Fetch recent workspace chunks to analyze
-        chunks = db.query(Chunk).filter(Chunk.workspace_id == workspace_id).limit(10).all()
+        docs = (
+            db.query(Document)
+            .filter(Document.workspace_id == workspace_id, Document.is_deleted == False)  # noqa: E712
+            .all()
+        )
+        allowed_doc_ids = [d.id for d in docs if acl_allows_document(d, user_acl)]
+        if not allowed_doc_ids:
+            return {
+                "ok": True,
+                "data": {"target": target, "evidence_snippets": [], "analysis_summary": "No accessible documents found."},
+            }
+
+        chunks = (
+            db.query(Chunk)
+            .filter(Chunk.workspace_id == workspace_id, Chunk.document_id.in_(allowed_doc_ids))
+            .limit(10)
+            .all()
+        )
         matched = []
+        matched_doc_ids = []
         for ch in chunks:
             if any(term in ch.content.lower() for term in target.lower().split()):
                 matched.append(ch.content[:300])
+                matched_doc_ids.append(ch.document_id)
 
         return {
             "ok": True,
             "data": {
                 "target": target,
+                "document_ids": list(dict.fromkeys(matched_doc_ids)),
                 "evidence_snippets": matched or [c.content[:200] for c in chunks[:2]],
                 "analysis_summary": f"Identified {len(matched)} evidence segments correlating with '{target}'",
             },
@@ -159,6 +185,7 @@ class AgentToolRegistry:
         tool_input: Dict[str, Any],
         workspace_id: str,
         db: Session,
+        user_acl: Optional[UserACLContext] = None,
     ) -> Dict[str, Any]:
         """Tool 3: Structured Report Generation."""
         title = tool_input.get("title", "Engineering Investigation Report")

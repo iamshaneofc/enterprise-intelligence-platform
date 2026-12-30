@@ -1,6 +1,6 @@
 """Authentication schemas."""
 from datetime import datetime
-from typing import Annotated, Optional
+from typing import Annotated, List, Optional
 from pydantic import BaseModel, StringConstraints, Field, ConfigDict
 
 # Robust email validator supporting standard domains as well as local dev/test domains (.local, .internal)
@@ -38,6 +38,8 @@ class UserResponse(BaseModel):
     full_name: str
     role: str
     is_active: bool
+    acl_groups: List[str] = Field(default_factory=list)
+    auth_provider: str = "local"
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)

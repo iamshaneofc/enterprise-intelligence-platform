@@ -44,6 +44,22 @@ export const authService = {
     });
   },
 
+  async getOidcConfig(): Promise<{ enabled: boolean; issuer?: string | null; client_id?: string | null }> {
+    try {
+      return await request<{ enabled: boolean; issuer?: string | null; client_id?: string | null }>("/api/v1/auth/oidc/config", {
+        method: "GET",
+      });
+    } catch {
+      return { enabled: false };
+    }
+  },
+
+  async startOidcLogin(): Promise<{ enabled: boolean; authorize_url: string; state: string }> {
+    return request<{ enabled: boolean; authorize_url: string; state: string }>("/api/v1/auth/oidc/login", {
+      method: "GET",
+    });
+  },
+
   logout(): void {
     removeAuthToken();
   },

@@ -10,6 +10,7 @@ from backend.app.document_processing.parsers import DocumentParser
 from backend.app.document_processing.chunker import document_chunker
 from backend.app.embeddings.provider import get_embedding_provider, validate_embedding_batch
 from backend.app.models.document import Document, Chunk
+from backend.app.security.acl import UserACLContext, filter_accessible_documents
 
 
 class DocumentService:
@@ -127,9 +128,20 @@ class DocumentService:
             raise EntityNotFoundError(f"Document {document_id} not found")
         return doc
 
-    def list_workspace_documents(self, workspace_id: str, db: Session) -> List[Document]:
-        """List all documents belonging to a workspace."""
-        return db.query(Document).filter(Document.workspace_id == workspace_id).order_by(Document.created_at.desc()).all()
+    def list_workspace_documents(
+        self,
+        workspace_id: str,
+        db: Session,
+        user_acl: Optional[UserACLContext] = None,
+    ) -> List[Document]:
+        """List all non-deleted documents belonging to a workspace visible to requester ACL."""
+        docs = (
+            db.query(Document)
+            .filter(Document.workspace_id == workspace_id, Document.is_deleted == False)  # noqa: E712
+            .order_by(Document.created_at.desc())
+            .all()
+        )
+        return filter_accessible_documents(docs, user_acl)
 
     def get_document_chunks(self, document_id: str, db: Session) -> List[Chunk]:
         """Fetch all indexed chunks for a document."""

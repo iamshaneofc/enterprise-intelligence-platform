@@ -12,6 +12,7 @@ import { AgentRuns } from "@/pages/AgentRuns";
 import { Conversations } from "@/pages/Conversations";
 import { Evaluation } from "@/pages/Evaluation";
 import { VisualIntelligence } from "@/pages/VisualIntelligence";
+import { AdminConsole } from "@/pages/AdminConsole";
 import { SettingsPage } from "@/pages/Settings";
 
 export const App: React.FC = () => {
@@ -38,6 +39,7 @@ export const App: React.FC = () => {
             <Route path="/conversations" element={<Conversations />} />
             <Route path="/evaluation" element={<Evaluation />} />
             <Route path="/visuals" element={<VisualIntelligence />} />
+            <Route path="/admin" element={<AdminConsole />} />
             <Route path="/settings" element={<SettingsPage />} />
           </Route>
 

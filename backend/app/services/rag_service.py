@@ -28,6 +28,8 @@ from backend.app.schemas.chat import (
 )
 from backend.app.services.intent_classifier import intent_classifier, IntentType
 from backend.app.services.conversational_service import get_conversational_response, get_llm_conversational_response
+from backend.app.security.acl import UserACLContext
+from backend.app.services.audit_service import record_audit_event
 
 
 class RAGService:
@@ -43,6 +45,7 @@ class RAGService:
         filters: Optional[RetrievalFilters] = None,
         enable_reranker: bool = True,
         enable_query_rewrite: bool = True,
+        user_acl: Optional[UserACLContext] = None,
     ) -> SearchResponse:
         """Search documents across workspace using filtered hybrid retrieval, query rewriting, and reranking."""
         results, trace = hybrid_retriever.retrieve_with_trace(
@@ -54,7 +57,19 @@ class RAGService:
             filters=filters,
             enable_reranker=enable_reranker,
             enable_query_rewrite=enable_query_rewrite,
+            user_acl=user_acl,
         )
+        if user_acl is not None and db is not None:
+            record_audit_event(
+                db,
+                workspace_id=workspace_id,
+                user_id=user_acl.user_id,
+                user_email=user_acl.email,
+                action="search",
+                query_text=query,
+                accessed_document_ids=[r.chunk.document_id for r in results],
+                metadata={"mode": mode, "hits": len(results)},
+            )
         trace["rerank_scores"] = [
             {
                 "chunk_id": r.chunk.id,
@@ -109,6 +124,7 @@ class RAGService:
         filters: Optional[RetrievalFilters] = None,
         enable_reranker: bool = True,
         enable_query_rewrite: bool = True,
+        user_acl: Optional[UserACLContext] = None,
     ) -> ChatResponse:
         """Execute full grounded RAG pipeline with short citation resolution and validation.
         
@@ -159,6 +175,7 @@ class RAGService:
             filters=filters,
             enable_reranker=enable_reranker,
             enable_query_rewrite=enable_query_rewrite,
+            user_acl=user_acl,
         )
         retrieval_trace["rerank_scores"] = [
             {
@@ -213,6 +230,17 @@ class RAGService:
             db.add(assistant_msg)
             db.commit()
 
+            record_audit_event(
+                db,
+                workspace_id=workspace_id,
+                user_id=user_id,
+                user_email=user_acl.email if user_acl else user_id,
+                action="rag_query",
+                query_text=query,
+                accessed_document_ids=[r.chunk.document_id for r in retrieved_chunks],
+                metadata={"is_abstention": True, "decision": assessment.decision.value},
+            )
+
             return ChatResponse(
                 answer=abstain_content,
                 conversation_id=conversation_id,
@@ -252,6 +280,17 @@ class RAGService:
             )
             db.add(assistant_msg)
             db.commit()
+
+            record_audit_event(
+                db,
+                workspace_id=workspace_id,
+                user_id=user_id,
+                user_email=user_acl.email if user_acl else user_id,
+                action="rag_query",
+                query_text=query,
+                accessed_document_ids=[r.chunk.document_id for r in retrieved_chunks],
+                metadata={"is_abstention": True, "decision": assessment.decision.value},
+            )
 
             return ChatResponse(
                 answer=conflict_content,
@@ -336,6 +375,17 @@ class RAGService:
                 )
             )
         db.commit()
+
+        record_audit_event(
+            db,
+            workspace_id=workspace_id,
+            user_id=user_id,
+            user_email=user_acl.email if user_acl else user_id,
+            action="rag_query",
+            query_text=query,
+            accessed_document_ids=[c.document_id for c in citations] or [r.chunk.document_id for r in context_chunks],
+            metadata={"is_abstention": is_abstain, "cited_count": len(citations)},
+        )
 
         return ChatResponse(
             answer=final_content,

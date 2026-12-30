@@ -8,6 +8,7 @@ from backend.app.models.user import User
 from backend.app.models.agent import AgentRun, AgentToolExecution
 from backend.app.api.dependencies import get_current_user, verify_workspace_access
 from backend.app.agents.orchestrator import agent_orchestrator
+from backend.app.security.acl import build_acl_context
 from backend.app.schemas.agent import (
     AgentInvestigateRequest,
     AgentRunResponse,
@@ -33,6 +34,7 @@ def trigger_agent_investigation(
         conversation_id=req.conversation_id,
         max_steps=req.max_steps,
         db=db,
+        user_acl=build_acl_context(current_user),
     )
     return run
 

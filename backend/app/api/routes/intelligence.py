@@ -19,6 +19,8 @@ from backend.app.models.feedback import AnswerFeedback
 from backend.app.models.user import User
 from backend.app.retrieval.filters import RetrievalFilters
 from backend.app.retrieval.hybrid import hybrid_retriever
+from backend.app.security.acl import build_acl_context, filter_accessible_documents
+from backend.app.services.audit_service import record_audit_event
 
 router = APIRouter(prefix="/workspaces/{workspace_id}", tags=["Intelligence & Visuals"])
 
@@ -90,6 +92,17 @@ def filtered_search(
         filters=filters,
         enable_reranker=req.enable_reranker,
         enable_query_rewrite=req.enable_query_rewrite,
+        user_acl=build_acl_context(current_user),
+    )
+    record_audit_event(
+        db,
+        workspace_id=workspace_id,
+        user_id=current_user.id,
+        user_email=current_user.email,
+        action="search_filtered",
+        query_text=req.query,
+        accessed_document_ids=[r.chunk.document_id for r in results],
+        metadata={"mode": req.mode, "hits": len(results)},
     )
     return {
         "query": req.query,
@@ -140,10 +153,10 @@ def get_incident_timeline(
 ):
     verify_workspace_access(workspace_id, current_user, db)
     """Reconstruct chronological incident timeline with gap & missing-owner flags."""
-    q = db.query(Document).filter(Document.workspace_id == workspace_id)
+    q = db.query(Document).filter(Document.workspace_id == workspace_id, Document.is_deleted == False)  # noqa: E712
     if document_id:
         q = q.filter(Document.id == document_id)
-    docs = q.all()
+    docs = filter_accessible_documents(q.all(), build_acl_context(current_user))
     if query:
         ql = query.lower()
         docs = [d for d in docs if ql in (d.title or "").lower() or ql in json.dumps(d.doc_metadata or {}).lower()]
@@ -221,7 +234,13 @@ def get_causal_graph(
 ):
     verify_workspace_access(workspace_id, current_user, db)
     """Build evidence-backed cause -> effect -> blast_radius graph (cited solid vs inferred dashed)."""
-    hits = hybrid_retriever.retrieve(query=query, workspace_id=workspace_id, top_k=5, db=db)
+    hits = hybrid_retriever.retrieve(
+        query=query,
+        workspace_id=workspace_id,
+        top_k=5,
+        db=db,
+        user_acl=build_acl_context(current_user),
+    )
     nodes: List[Dict[str, Any]] = []
     edges: List[Dict[str, Any]] = []
 
@@ -283,7 +302,13 @@ def build_confidence_board(
 ):
     verify_workspace_access(workspace_id, current_user, db)
     """Score per-claim evidence strength (strong / partial / contradicted / no_evidence)."""
-    hits = hybrid_retriever.retrieve(query=req.question, workspace_id=workspace_id, top_k=req.top_k, db=db)
+    hits = hybrid_retriever.retrieve(
+        query=req.question,
+        workspace_id=workspace_id,
+        top_k=req.top_k,
+        db=db,
+        user_acl=build_acl_context(current_user),
+    )
     sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", req.answer) if len(s.strip()) >= 12][:12]
 
     claims: List[Dict[str, Any]] = []

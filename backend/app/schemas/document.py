@@ -16,6 +16,13 @@ class DocumentResponse(BaseModel):
     chunk_count: int
     error_message: Optional[str] = None
     doc_metadata: Dict[str, Any] = Field(default_factory=dict)
+    connector_id: Optional[str] = None
+    external_id: Optional[str] = None
+    source_version: Optional[str] = None
+    acl_visibility: str = "workspace"
+    acl_allowed_users: List[str] = Field(default_factory=list)
+    acl_allowed_groups: List[str] = Field(default_factory=list)
+    is_deleted: bool = False
     created_at: datetime
     updated_at: datetime
 

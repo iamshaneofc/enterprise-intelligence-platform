@@ -6,6 +6,7 @@ from backend.app.db.session import get_db
 from backend.app.models.user import User
 from backend.app.api.dependencies import get_current_user, verify_workspace_access
 from backend.app.retrieval.filters import RetrievalFilters
+from backend.app.security.acl import build_acl_context
 from backend.app.services.rag_service import rag_service
 from backend.app.schemas.chat import (
     SearchRequest,
@@ -45,6 +46,7 @@ def search_documents(
         filters=None if filters.is_empty() else filters,
         enable_reranker=req.enable_reranker,
         enable_query_rewrite=req.enable_query_rewrite,
+        user_acl=build_acl_context(current_user),
     )
 
 
@@ -77,5 +79,6 @@ def chat_with_documents(
         filters=None if filters.is_empty() else filters,
         enable_reranker=req.enable_reranker,
         enable_query_rewrite=req.enable_query_rewrite,
+        user_acl=build_acl_context(current_user),
     )
 

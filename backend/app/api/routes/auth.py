@@ -1,9 +1,12 @@
 """Authentication endpoints."""
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
+from typing import Any, Dict, List, Optional
 import re
 import secrets
 
+from backend.app.connectors.crypto import create_signed_state, verify_signed_state
 from backend.app.core.security import hash_password, verify_password, create_access_token
 from backend.app.core.config import settings
 from backend.app.db.session import get_db
@@ -16,6 +19,7 @@ from backend.app.schemas.auth import (
     UserResponse,
 )
 from backend.app.api.dependencies import get_current_user
+from backend.app.services.audit_service import record_audit_event
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
@@ -142,6 +146,141 @@ def demo_login(db: Session = Depends(get_db)):
     token = create_access_token(
         subject=user.id,
         extra_claims={"email": user.email, "role": user.role, "is_demo": True},
+    )
+    return TokenResponse(
+        access_token=token,
+        token_type="bearer",
+        expires_in=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+    )
+
+
+class OIDCCallbackRequest(BaseModel):
+    code: Optional[str] = None
+    state: str
+    email: Optional[str] = None
+    full_name: Optional[str] = None
+    sub: Optional[str] = None
+    groups: List[str] = Field(default_factory=list)
+    workspace_id: Optional[str] = None
+
+
+def _map_oidc_groups(idp_groups: List[str]) -> List[str]:
+    mapped = set()
+    mapping = getattr(settings, "OIDC_GROUP_ACL_MAP", {}) or {}
+    for g in idp_groups:
+        norm = str(g).strip()
+        if not norm:
+            continue
+        if norm in mapping:
+            for target in mapping[norm]:
+                mapped.add(str(target).strip().lower())
+        else:
+            mapped.add(norm.lower())
+    return sorted(mapped)
+
+
+@router.get("/oidc/config")
+def get_oidc_config():
+    """Return non-sensitive OIDC SSO availability status for the login screen."""
+    return {
+        "enabled": bool(settings.OIDC_ENABLED),
+        "issuer": settings.OIDC_ISSUER if settings.OIDC_ENABLED else None,
+        "client_id": settings.OIDC_CLIENT_ID if settings.OIDC_ENABLED else None,
+        "mapped_groups": sorted(list((settings.OIDC_GROUP_ACL_MAP or {}).keys())),
+    }
+
+
+@router.get("/oidc/login")
+def start_oidc_login(redirect_uri: Optional[str] = Query(default=None)):
+    """Initiate OIDC SSO authorization redirect when OIDC_ENABLED=true."""
+    if not settings.OIDC_ENABLED:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="OIDC SSO is disabled")
+
+    state = create_signed_state({"purpose": "oidc_sso"})
+    cb = redirect_uri or settings.OIDC_REDIRECT_URI or "http://localhost:3000/login?oidc_callback=1"
+    issuer = settings.OIDC_ISSUER or "https://idp.example.local"
+    authorize_url = (
+        f"{issuer.rstrip('/')}/authorize?response_type=code"
+        f"&client_id={settings.OIDC_CLIENT_ID or 'eip-sso'}"
+        f"&redirect_uri={cb}&scope=openid%20profile%20email%20groups&state={state}"
+    )
+    return {"enabled": True, "state": state, "authorize_url": authorize_url}
+
+
+@router.post("/oidc/callback", response_model=TokenResponse)
+def oidc_callback(req: OIDCCallbackRequest, db: Session = Depends(get_db)):
+    """Complete OIDC callback, map IdP groups to ACL groups, and issue session JWT."""
+    if not settings.OIDC_ENABLED:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="OIDC SSO is disabled")
+
+    verify_signed_state(req.state, expected_purpose="oidc_sso")
+    if not req.email:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Verified OIDC email claim required")
+
+    norm_email = req.email.strip().lower()
+    acl_groups = _map_oidc_groups(req.groups)
+    user = db.query(User).filter(User.email == norm_email).first()
+    if not user:
+        user = User(
+            email=norm_email,
+            hashed_password=hash_password(secrets.token_urlsafe(32)),
+            full_name=req.full_name or norm_email.split("@")[0],
+            role="engineer",
+            is_active=True,
+            acl_groups=acl_groups,
+            external_idp_id=req.sub or f"oidc:{norm_email}",
+            auth_provider="oidc",
+        )
+        db.add(user)
+        db.flush()
+
+        ws_slug = f"sso-{user.id[:8]}"
+        ws = Workspace(
+            name=f"{user.full_name}'s Workspace",
+            slug=ws_slug,
+            description="Provisioned via OIDC SSO",
+            owner_id=user.id,
+        )
+        db.add(ws)
+        db.flush()
+        db.add(WorkspaceMember(workspace_id=ws.id, user_id=user.id, role="admin"))
+    else:
+        user.acl_groups = acl_groups
+        user.auth_provider = "oidc"
+        if req.sub:
+            user.external_idp_id = req.sub
+
+    target_ws_id = req.workspace_id
+    if target_ws_id:
+        existing_member = (
+            db.query(WorkspaceMember)
+            .filter(WorkspaceMember.workspace_id == target_ws_id, WorkspaceMember.user_id == user.id)
+            .first()
+        )
+        if not existing_member:
+            db.add(WorkspaceMember(workspace_id=target_ws_id, user_id=user.id, role="member"))
+
+    db.commit()
+    db.refresh(user)
+
+    if target_ws_id:
+        record_audit_event(
+            db,
+            workspace_id=target_ws_id,
+            user_id=user.id,
+            user_email=user.email,
+            action="auth_oidc",
+            metadata={"idp_groups": req.groups, "mapped_acl_groups": acl_groups},
+        )
+
+    token = create_access_token(
+        subject=user.id,
+        extra_claims={
+            "email": user.email,
+            "role": user.role,
+            "auth_provider": "oidc",
+            "acl_groups": acl_groups,
+        },
     )
     return TokenResponse(
         access_token=token,

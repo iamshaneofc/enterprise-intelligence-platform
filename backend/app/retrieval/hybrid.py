@@ -15,6 +15,7 @@ from backend.app.repositories.vector_repo import vector_repo
 from backend.app.retrieval.filters import RetrievalFilters, matches_filters
 from backend.app.retrieval.query_rewriter import QueryPlan, rewrite_and_decompose
 from backend.app.retrieval.reranker import RerankCandidate, get_reranker
+from backend.app.security.acl import UserACLContext, acl_allows_document
 
 
 @dataclass
@@ -51,18 +52,25 @@ class HybridRetriever:
         reranker_provider: Optional[str] = None,
         enable_query_rewrite: Optional[bool] = None,
         enable_freshness: Optional[bool] = None,
+        user_acl: Optional[UserACLContext] = None,
     ) -> tuple[List[RetrievedChunk], Dict[str, Any]]:
-        """Retrieve ranked chunks AND full query/filter/rerank trace."""
+        """Retrieve ranked chunks AND full query/filter/rerank trace with pre-retrieval ACL enforcement."""
         if not db:
             raise ValueError("Database session is required for retrieval")
 
         use_rewrite = getattr(settings, "ENABLE_QUERY_REWRITING", True) if enable_query_rewrite is None else enable_query_rewrite
         use_freshness = getattr(settings, "ENABLE_FRESHNESS_BOOST", True) if enable_freshness is None else enable_freshness
 
-        docs = db.query(Document).filter(Document.workspace_id == workspace_id).all()
+        all_docs = (
+            db.query(Document)
+            .filter(Document.workspace_id == workspace_id, Document.is_deleted == False)  # noqa: E712
+            .all()
+        )
+        # Pre-retrieval ACL check BEFORE counting, filtering, dense/sparse search, or reranking
+        acl_visible_docs = [d for d in all_docs if acl_allows_document(d, user_acl)]
         doc_map: Dict[str, Document] = {}
         allowed_doc_ids: set[str] = set()
-        for d in docs:
+        for d in acl_visible_docs:
             meta = d.doc_metadata or {}
             if matches_filters(meta, filters):
                 doc_map[d.id] = d
@@ -76,7 +84,8 @@ class HybridRetriever:
             "query_plan": plan.to_trace_dict(),
             "filters": filters.to_dict() if filters else None,
             "allowed_docs_count": len(allowed_doc_ids),
-            "total_docs_count": len(docs),
+            "total_docs_count": len(acl_visible_docs),
+            "acl_enforced": True,
             "mode": mode,
             "reranker_enabled": enable_reranker,
         }
@@ -90,6 +99,7 @@ class HybridRetriever:
             trace["reranker_provider"] = "none"
             return [], trace
 
+        allowed_id_list = list(allowed_doc_ids)
         candidate_k = max(top_k * 4, 20)
         rrf_scores: Dict[str, float] = {}
         chunk_map: Dict[str, Chunk] = {}
@@ -97,7 +107,10 @@ class HybridRetriever:
         if mode == "sparse":
             for sq in plan.sub_queries:
                 for rank, (ch, _sc) in enumerate(
-                    vector_repo.sparse_search(sq, workspace_id, candidate_k, db, document_id), start=1
+                    vector_repo.sparse_search(
+                        sq, workspace_id, candidate_k, db, document_id, allowed_document_ids=allowed_id_list
+                    ),
+                    start=1,
                 ):
                     if ch.document_id not in allowed_doc_ids:
                         continue
@@ -109,7 +122,10 @@ class HybridRetriever:
                 query_vector = embedder.embed_text(sq)
                 if mode in ("dense", "hybrid"):
                     for rank, (ch, _sc) in enumerate(
-                        vector_repo.similarity_search(query_vector, workspace_id, candidate_k, db, document_id), start=1
+                        vector_repo.similarity_search(
+                            query_vector, workspace_id, candidate_k, db, document_id, allowed_document_ids=allowed_id_list
+                        ),
+                        start=1,
                     ):
                         if ch.document_id not in allowed_doc_ids:
                             continue
@@ -117,7 +133,10 @@ class HybridRetriever:
                         chunk_map[ch.id] = ch
                 if mode == "hybrid":
                     for rank, (ch, _sc) in enumerate(
-                        vector_repo.sparse_search(sq, workspace_id, candidate_k, db, document_id), start=1
+                        vector_repo.sparse_search(
+                            sq, workspace_id, candidate_k, db, document_id, allowed_document_ids=allowed_id_list
+                        ),
+                        start=1,
                     ):
                         if ch.document_id not in allowed_doc_ids:
                             continue
@@ -182,6 +201,7 @@ class HybridRetriever:
         reranker_provider: Optional[str] = None,
         enable_query_rewrite: Optional[bool] = None,
         enable_freshness: Optional[bool] = None,
+        user_acl: Optional[UserACLContext] = None,
     ) -> List[RetrievedChunk]:
         results, _trace = self.retrieve_with_trace(
             query=query,
@@ -195,6 +215,7 @@ class HybridRetriever:
             reranker_provider=reranker_provider,
             enable_query_rewrite=enable_query_rewrite,
             enable_freshness=enable_freshness,
+            user_acl=user_acl,
         )
         return results
 
