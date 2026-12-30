@@ -47,24 +47,41 @@ def _doc_date(doc: Document) -> datetime:
     return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 
 
-def _cite_from_doc(doc: Document, db: Session) -> Optional[Dict[str, Any]]:
-    ch = (
-        db.query(Chunk)
-        .filter(Chunk.document_id == doc.id, Chunk.workspace_id == doc.workspace_id)
-        .order_by(Chunk.chunk_index.asc())
-        .first()
-    )
-    if not ch:
+def _cite_from_chunk_row(doc: Document, ch_tuple: Optional[tuple[str, str]]) -> Optional[Dict[str, Any]]:
+    if not ch_tuple:
         return None
+    ch_id, ch_content = ch_tuple
     meta = doc.doc_metadata or {}
     return {
         "document_id": doc.id,
         "document_title": doc.title,
-        "chunk_id": ch.id,
-        "excerpt": (ch.content or "")[:340],
+        "chunk_id": ch_id,
+        "excerpt": (ch_content or "")[:340],
         "is_superseded": bool(meta.get("is_superseded", False)),
         "version": str(meta.get("version") or doc.source_version) if (meta.get("version") or doc.source_version) else None,
     }
+
+
+def _batch_chunks_by_doc(
+    workspace_id: str,
+    doc_ids: List[str],
+    db: Session,
+) -> Dict[str, List[tuple[str, str, int]]]:
+    """Fetch slim chunk tuples (id, content, chunk_index) in one query without loading embeddings."""
+    if not doc_ids:
+        return {}
+    doc_set = set(doc_ids)
+    rows = (
+        db.query(Chunk.id, Chunk.document_id, Chunk.content, Chunk.chunk_index)
+        .filter(Chunk.workspace_id == workspace_id)
+        .order_by(Chunk.document_id.asc(), Chunk.chunk_index.asc())
+        .all()
+    )
+    grouped: Dict[str, List[tuple[str, str, int]]] = {}
+    for ch_id, doc_id, content, ch_idx in rows:
+        if doc_id in doc_set:
+            grouped.setdefault(doc_id, []).append((ch_id, content or "", int(ch_idx or 0)))
+    return grouped
 
 
 def _severity_weight(sev: Optional[str]) -> int:
@@ -99,12 +116,18 @@ class VisualAnalyticsService:
         weeks: set[str] = set()
         grid: Dict[str, Dict[str, Dict[str, Any]]] = {}
 
+        incident_docs: List[Document] = []
         for doc in docs:
             meta = doc.doc_metadata or {}
             doc_type = str(meta.get("doc_type") or "").lower()
             is_incident = bool(meta.get("severity")) or doc_type in ("postmortem", "incident_thread") or "inc" in (doc.title or "").lower()
-            if not is_incident:
-                continue
+            if is_incident:
+                incident_docs.append(doc)
+
+        chunks_map = _batch_chunks_by_doc(workspace_id, [d.id for d in incident_docs], db)
+
+        for doc in incident_docs:
+            meta = doc.doc_metadata or {}
             service = str(meta.get("service") or "shared-platform").strip()
             dt = _doc_date(doc)
             iso_yr, iso_wk, _ = dt.isocalendar()
@@ -124,9 +147,12 @@ class VisualAnalyticsService:
             cell["risk_score"] = round(cell["risk_score"] + cell_score, 2)
             if sev_w >= _severity_weight(cell["max_severity"]):
                 cell["max_severity"] = str(meta.get("severity") or "SEV-2")
-            cite = _cite_from_doc(doc, db)
-            if cite:
-                cell["citations"].append(cite)
+            doc_chunks = chunks_map.get(doc.id)
+            if doc_chunks:
+                ch_id, ch_content, _ = doc_chunks[0]
+                cite = _cite_from_chunk_row(doc, (ch_id, ch_content))
+                if cite:
+                    cell["citations"].append(cite)
 
         sorted_weeks = sorted(weeks)[-8:]
         services_out = []
@@ -160,17 +186,12 @@ class VisualAnalyticsService:
         db: Session,
     ) -> Dict[str, Any]:
         docs = self._accessible_docs(workspace_id, user_acl, db)
+        chunks_map = _batch_chunks_by_doc(workspace_id, [d.id for d in docs], db)
         clusters: Dict[str, Dict[str, Any]] = {}
 
         for doc in docs:
-            chunks = (
-                db.query(Chunk)
-                .filter(Chunk.document_id == doc.id, Chunk.workspace_id == workspace_id)
-                .order_by(Chunk.chunk_index.asc())
-                .limit(4)
-                .all()
-            )
-            full_text = "\n".join(c.content or "" for c in chunks)
+            chunks = (chunks_map.get(doc.id) or [])[:4]
+            full_text = "\n".join(c[1] for c in chunks)
             if not full_text.strip():
                 continue
             meta = doc.doc_metadata or {}
@@ -194,10 +215,10 @@ class VisualAnalyticsService:
                             {
                                 "document_id": doc.id,
                                 "document_title": doc.title,
-                                "chunk_id": chunks[0].id,
+                                "chunk_id": chunks[0][0],
                                 "service": service,
                                 "severity": meta.get("severity") or "SEV-2",
-                                "excerpt": chunks[0].content[:320],
+                                "excerpt": chunks[0][1][:320],
                                 "is_superseded": bool(meta.get("is_superseded", False)),
                             }
                         )
@@ -242,6 +263,7 @@ class VisualAnalyticsService:
         )
         existing_keys = {(a.document_id, a.title[:180]) for a in existing_actions}
 
+        chunks_map = _batch_chunks_by_doc(workspace_id, [d.id for d in docs], db)
         created_any = False
         for doc in docs:
             meta = doc.doc_metadata or {}
@@ -249,14 +271,9 @@ class VisualAnalyticsService:
             default_due = (
                 (_doc_date(doc) + timedelta(days=14)).date().isoformat()
             )
-            chunks = (
-                db.query(Chunk)
-                .filter(Chunk.document_id == doc.id, Chunk.workspace_id == workspace_id)
-                .order_by(Chunk.chunk_index.asc())
-                .all()
-            )
-            for ch in chunks:
-                for line in (ch.content or "").splitlines():
+            chunks = chunks_map.get(doc.id) or []
+            for ch_id, ch_content, _ in chunks:
+                for line in ch_content.splitlines():
                     m = _ACTION_LINE_RE.search(line)
                     if not m:
                         continue
@@ -273,13 +290,13 @@ class VisualAnalyticsService:
                         ActionItem(
                             workspace_id=workspace_id,
                             document_id=doc.id,
-                            chunk_id=ch.id,
+                            chunk_id=ch_id,
                             service=str(meta.get("service") or "shared"),
                             title=raw_title[:400],
                             owner=(om.group(1) if om else default_owner),
                             due_date=(dm.group(1) if dm else default_due),
                             status="open",
-                            excerpt=(ch.content or "")[:320],
+                            excerpt=ch_content[:320],
                         )
                     )
                     created_any = True
@@ -457,11 +474,13 @@ class VisualAnalyticsService:
         # Estimate MTTR strictly from accessible incident timelines that contain both trigger & resolution timestamps
         mttr_samples: List[int] = []
         time_re = re.compile(r"(\d{1,2}):(\d{2})\s*(?:UTC|IST)?\s*[—\-:]\s*(Trigger|Resolution)", re.IGNORECASE)
-        for doc in self._accessible_docs(workspace.id, user_acl, db):
-            chunks = db.query(Chunk).filter(Chunk.document_id == doc.id).all()
+        acc_docs = self._accessible_docs(workspace.id, user_acl, db)
+        chunks_map = _batch_chunks_by_doc(workspace.id, [d.id for d in acc_docs], db)
+        for doc in acc_docs:
+            chunks = chunks_map.get(doc.id) or []
             trig, res = None, None
-            for ch in chunks:
-                for m in time_re.finditer(ch.content or ""):
+            for _, ch_content, _ in chunks:
+                for m in time_re.finditer(ch_content):
                     mins = int(m.group(1)) * 60 + int(m.group(2))
                     if m.group(3).lower() == "trigger" and trig is None:
                         trig = mins

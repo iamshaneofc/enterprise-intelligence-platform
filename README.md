@@ -47,8 +47,8 @@ Enterprise Intelligence Platform unifies postmortems, incident timelines, runboo
 | Check | Offline Result / CI Gate | Reference |
 |---|---|---|
 | **150-Question CI Regression Gate** | `Recall@5 >= 0.62`, `MRR >= 0.56`, `Abstention >= 0.95` | `scripts/run_evaluation.py --ab-reranker --gate` |
-| **520-Doc SQLite Concurrency Bench** | `0` errors at 10 concurrency across all 4 workloads; Public API burst `5x 200`, `7x 429` | [Load Benchmark Report](docs/reports/LOAD_BENCHMARK_REPORT.md) |
-| **Backup & Restore Parity Drill** | Restored 22 tables cleanly into fresh SQLite DB with exact row counts | `scripts/backup_restore_drill.py` |
+| **520-Doc SQLite Concurrency Bench** | `p95 <= 812ms` (`0` errors) across all 4 workloads at 10 concurrency; Public API burst `5x 200`, `7x 429` | [Load Benchmark Report](docs/reports/LOAD_BENCHMARK_REPORT.md) |
+| **Backup & Restore Parity Drill** | Restored 23 tables cleanly into fresh SQLite DB with exact row counts | `scripts/backup_restore_drill.py` |
 
 Live LLM (`OPENAI_API_KEY` / compatible), cross-encoder reranking, and managed hosting remain configuration-driven so teams can test and audit everything at zero API spend first.
 
