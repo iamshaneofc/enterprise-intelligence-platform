@@ -9,6 +9,7 @@ from backend.app.db.session import get_db
 from backend.app.models.user import User
 from backend.app.api.dependencies import get_current_user, verify_workspace_access
 from backend.app.security.acl import acl_allows_document, build_acl_context
+from backend.app.security.malware import scan_upload_bytes
 from backend.app.services.audit_service import record_audit_event
 from backend.app.services.document_service import document_service
 from backend.app.schemas.document import DocumentResponse, DocumentUploadResponse, ChunkResponse
@@ -62,6 +63,21 @@ async def upload_document(
         raise HTTPException(
             status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
             detail=f"File size exceeds maximum allowed limit of {settings.MAX_UPLOAD_SIZE_BYTES // (1024 * 1024)} MB"
+        )
+
+    malware_res = scan_upload_bytes(file_bytes, file.filename or "")
+    if not malware_res.clean:
+        record_audit_event(
+            db,
+            workspace_id=workspace_id,
+            user_id=current_user.id,
+            user_email=current_user.email,
+            action="malware_blocked",
+            metadata={"filename": file.filename, "reason": malware_res.reason},
+        )
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=malware_res.reason or "Upload failed malware safety inspection",
         )
 
     doc = document_service.upload_and_process(

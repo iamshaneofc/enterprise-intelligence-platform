@@ -21,6 +21,7 @@ import {
   AlertCircle,
   Database,
   Building2,
+  CreditCard,
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { healthService } from "@/services/healthService";
@@ -60,6 +61,7 @@ export const AppLayout: React.FC = () => {
     { name: "Conversations", path: "/conversations", icon: MessageSquare },
     { name: "Evaluation", path: "/evaluation", icon: BarChart3 },
     { name: "Admin & ACLs", path: "/admin", icon: Lock },
+    { name: "Pricing & Pilot", path: "/pricing", icon: CreditCard },
     { name: "Settings", path: "/settings", icon: Settings },
   ];
 

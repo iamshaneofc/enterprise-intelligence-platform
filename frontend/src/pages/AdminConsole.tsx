@@ -12,9 +12,11 @@ import {
   Shield,
   Layers,
   ShieldCheck,
+  Coins,
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { GovernanceTabs } from "@/components/GovernanceTabs";
+import { OpsObservabilityPanel } from "@/components/OpsObservabilityPanel";
 import {
   adminService,
   AuditLogItem,
@@ -27,7 +29,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 
-type AdminTab = "connectors" | "sync_health" | "users" | "audit" | "ingestion" | "governance";
+type AdminTab = "connectors" | "sync_health" | "users" | "audit" | "ingestion" | "governance" | "ops";
 
 export const AdminConsole: React.FC = () => {
   const { currentWorkspace, user } = useAuth();
@@ -202,6 +204,7 @@ export const AdminConsole: React.FC = () => {
           { id: "audit", label: "Audit Log", icon: ScrollText },
           { id: "ingestion", label: "Ingestion & DLQ", icon: Layers },
           { id: "governance", label: "Freshness & Policy", icon: ShieldCheck },
+          { id: "ops", label: "Ops & Cost", icon: Coins },
         ].map((t) => {
           const Icon = t.icon;
           const active = activeTab === t.id;
@@ -480,6 +483,10 @@ export const AdminConsole: React.FC = () => {
 
       {activeTab === "governance" && currentWorkspace && (
         <GovernanceTabs workspaceId={currentWorkspace.id} mode="governance" />
+      )}
+
+      {activeTab === "ops" && currentWorkspace && (
+        <OpsObservabilityPanel workspaceId={currentWorkspace.id} />
       )}
     </div>
   );

@@ -1,0 +1,11 @@
+# SOC 2 Type II Readiness & Control Mapping (Honest Baseline)
+
+| Trust Services Criteria | Control Objective | Current Status in EIP Build | Verified Evidence / Honest Gap |
+| :--- | :--- | :--- | :--- |
+| **CC6.1 Logical Access** | Authenticate users and enforce least-privilege authorization | **Implemented (Dev/Local)** | Bcrypt password hashes, HS256 JWTs, workspace RBAC (`WorkspaceMember`), config-driven OIDC SSO (`auth.py`), pre-retrieval doc ACLs (`acl.py`). *Gap:* External MFA / IdP enforcement & automated SCIM deprovisioning (`design spec only`). |
+| **CC6.2 Access Revocation** | Remove access promptly when source permissions or membership change | **Implemented** | Re-sync updates/deletions propagate immediately (`sync_service.py`); revoked conversation citations render `[Access Revoked]`. |
+| **CC6.6 Encryption in Transit & At Rest** | Protect credentials and data over network and disk | **Partial / Config-Ready** | TLS reverse proxy configs (`deploy/nginx/eip.conf`, `deploy/caddy/Caddyfile`), Fernet encrypted connector tokens (`crypto.py`), Terraform S3/RDS encryption flags. *Gap:* Local SQLite dev DB is unencrypted at rest; live TLS requires funded custom domain. |
+| **CC7.1 Threat & Vulnerability Mgmt** | Scan code for secrets, injection, malware, and CVEs | **Implemented (CI + Hook)** | CI Gitleaks scan, Promptfoo injection tests, pre-index DLP masking (`dlp.py`), flagged upload malware hook (`malware.py`). *Gap:* Run `pip-audit` + resolve `react-router` advisory before prod go-live. |
+| **CC7.2 Monitoring & Alerting** | Log security events and alert on anomalies | **Implemented** | Append-only `AuditLog` (exportable JSONL), `ConnectorSyncRun`, `LLMLog`, per-tenant budget & latency/quality alert rules (`ops_observability.py`). *Gap:* Export to external SIEM (Datadog/Splunk) is manual JSONL download currently. |
+| **CC8.1 Change Management** | Gate changes via automated tests and regression checks | **Implemented** | 3-job GitHub Actions CI (`secret-scan`, `backend`, `frontend`) + 150-q offline eval gate + manual-approval `deploy-staging.yml`. |
+| **A1.2 Backup & Recovery** | Periodically test restore integrity | **Implemented (Local Drill)** | `scripts/backup_restore_drill.py` verified full table restore + row-count parity across 22 tables. *Gap:* Automated scheduled AWS RDS snapshots await funded host. |

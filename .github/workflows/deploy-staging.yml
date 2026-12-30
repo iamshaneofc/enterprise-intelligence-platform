@@ -1,0 +1,33 @@
+name: Staging Deploy (Manual Gate)
+
+on:
+  workflow_dispatch:
+    inputs:
+      deploy_target:
+        description: "Target staging runtime (fly | render | aws)"
+        required: true
+        default: "fly"
+      confirm_ci_green:
+        description: "Type DEPLOY to acknowledge CI + backup check"
+        required: true
+        default: "DRY_RUN"
+
+jobs:
+  pre-deploy-verify:
+    name: Staging Pre-Flight Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies & verify backup drill
+        run: |
+          pip install -r backend/requirements.txt
+          python scripts/backup_restore_drill.py
+      - name: Staging deploy placeholder (requires funded host & STAGING_DEPLOY_ENABLED=true)
+        if: ${{ inputs.confirm_ci_green == 'DEPLOY' && vars.STAGING_DEPLOY_ENABLED == 'true' }}
+        run: |
+          echo "Deploying validated artifact to ${{ inputs.deploy_target }}..."
+        env:
+          DEPLOY_TOKEN: ${{ secrets.STAGING_DEPLOY_TOKEN }}

@@ -85,8 +85,8 @@ def verify_workspace_access(
             detail=f"Workspace {workspace_id} not found"
         )
     
-    # Admins or Owners have full access
-    if user.role == "admin" or workspace.owner_id == user.id:
+    # Owners have workspace access; global user.role must NOT bypass tenant isolation
+    if workspace.owner_id == user.id:
         return workspace
         
     # Check membership
@@ -127,9 +127,9 @@ def verify_resource_workspace_match(
 
 
 def require_workspace_admin(workspace_id: str, user: User, db: Session) -> Workspace:
-    """Verify user is a workspace admin or global admin/owner."""
+    """Verify user is the workspace owner or an admin member of this workspace."""
     ws = verify_workspace_access(workspace_id, user, db)
-    if user.role == "admin" or ws.owner_id == user.id:
+    if ws.owner_id == user.id:
         return ws
     membership = (
         db.query(WorkspaceMember)

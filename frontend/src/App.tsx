@@ -14,6 +14,7 @@ import { Evaluation } from "@/pages/Evaluation";
 import { VisualIntelligence } from "@/pages/VisualIntelligence";
 import { IncidentStudio } from "@/pages/IncidentStudio";
 import { AdminConsole } from "@/pages/AdminConsole";
+import { PricingPage } from "@/pages/Pricing";
 import { SettingsPage } from "@/pages/Settings";
 
 export const App: React.FC = () => {
@@ -42,6 +43,7 @@ export const App: React.FC = () => {
             <Route path="/visuals" element={<VisualIntelligence />} />
             <Route path="/incident-studio" element={<IncidentStudio />} />
             <Route path="/admin" element={<AdminConsole />} />
+            <Route path="/pricing" element={<PricingPage />} />
             <Route path="/settings" element={<SettingsPage />} />
           </Route>
 

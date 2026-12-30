@@ -10,6 +10,7 @@ from backend.app.models.connector import ConnectorConnection, ConnectorSyncRun
 from backend.app.models.audit import AuditLog
 from backend.app.models.governance import IngestionJob, IngestionManifest, FreshnessReview
 from backend.app.models.phase4 import ActionItem, VerifiedAnswer, WorkspaceAPIKey, ExecutiveBriefShare
+from backend.app.models.phase5 import TenantBudget
 
 __all__ = [
     "User",
@@ -34,5 +35,6 @@ __all__ = [
     "VerifiedAnswer",
     "WorkspaceAPIKey",
     "ExecutiveBriefShare",
+    "TenantBudget",
 ]
 

@@ -4,7 +4,7 @@ from collections import defaultdict
 from typing import Dict, Tuple
 from fastapi import Request, HTTPException, status
 from starlette.middleware.base import BaseHTTPMiddleware
-from starlette.responses import Response
+from starlette.responses import JSONResponse
 
 from backend.app.core.config import settings
 from backend.app.core.logging import logger
@@ -75,24 +75,24 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         method = request.method
         client_ip = self._get_client_ip(request)
         
-        # Determine rate limit based on endpoint
+        # Determine rate limit based on endpoint (read settings dynamically so env/test overrides apply)
         if path.startswith("/api/v1/auth/") and method == "POST":
             # Auth endpoints (login, register)
             limiter = auth_rate_limiter
-            limit = self.auth_limit
-            window = self.auth_window
+            limit = getattr(settings, "RATE_LIMIT_AUTH", self.auth_limit)
+            window = getattr(settings, "RATE_LIMIT_AUTH_WINDOW", self.auth_window)
             key = f"auth:{client_ip}"
         elif path.startswith("/api/v1/workspaces/") and "/documents/upload" in path and method == "POST":
             # Document upload
             limiter = upload_rate_limiter
-            limit = self.upload_limit
-            window = self.upload_window
+            limit = getattr(settings, "RATE_LIMIT_UPLOAD", self.upload_limit)
+            window = getattr(settings, "RATE_LIMIT_UPLOAD_WINDOW", self.upload_window)
             key = f"upload:{client_ip}"
         else:
             # General API
             limiter = general_rate_limiter
-            limit = self.general_limit
-            window = self.general_window
+            limit = getattr(settings, "RATE_LIMIT_GENERAL", self.general_limit)
+            window = getattr(settings, "RATE_LIMIT_GENERAL_WINDOW", self.general_window)
             key = f"general:{client_ip}"
         
         allowed, remaining = limiter.is_allowed(key, limit, window)
@@ -100,15 +100,15 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         if not allowed:
             reset_time = limiter.get_reset_time(key, window)
             logger.warning(f"Rate limit exceeded for {key} on {path}")
-            raise HTTPException(
+            return JSONResponse(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                detail="Rate limit exceeded. Please try again later.",
+                content={"detail": "Rate limit exceeded. Please try again later."},
                 headers={
                     "X-RateLimit-Limit": str(limit),
                     "X-RateLimit-Remaining": "0",
                     "X-RateLimit-Reset": str(reset_time),
                     "Retry-After": str(reset_time),
-                }
+                },
             )
         
         response = await call_next(request)

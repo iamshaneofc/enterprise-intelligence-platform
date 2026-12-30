@@ -9,7 +9,7 @@ from backend.app.core.logging import setup_logging, logger
 from backend.app.core.exceptions import EIPException, EntityNotFoundError
 from backend.app.core.rate_limit import RateLimitMiddleware
 from backend.app.db.session import init_db
-from backend.app.api.routes import health, auth, workspaces, documents, chat, conversations, agent, evaluation, intelligence, admin, governance, phase4
+from backend.app.api.routes import health, auth, workspaces, documents, chat, conversations, agent, evaluation, intelligence, admin, governance, phase4, phase5
 
 
 @asynccontextmanager
@@ -34,6 +34,17 @@ app = FastAPI(
 
 # Rate limiting middleware (added before CORS to catch all requests)
 app.add_middleware(RateLimitMiddleware)
+
+
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    """Apply hardened HTTP response security headers."""
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("Permissions-Policy", "geolocation=(), microphone=(), camera=()")
+    return response
 
 # CORS middleware - restrict origins in production
 cors_origins = settings.CORS_ORIGINS
@@ -98,3 +109,4 @@ app.include_router(intelligence.router, prefix=settings.API_V1_STR)
 app.include_router(admin.router, prefix=settings.API_V1_STR)
 app.include_router(governance.router, prefix=settings.API_V1_STR)
 app.include_router(phase4.router, prefix=settings.API_V1_STR)
+app.include_router(phase5.router, prefix=settings.API_V1_STR)

@@ -149,6 +149,12 @@ class Settings(BaseSettings):
     )
     PUBLIC_API_RATE_LIMIT_PER_MIN: int = Field(default=30, ge=1, le=1000)
     MCP_ENABLED: bool = Field(default=False, description="Enable MCP server surface flags")
+
+    # Phase 5 — Security Hardening, Upload Malware Hook & Cost/SLO Budgets
+    ENABLE_MALWARE_SCAN: bool = Field(default=False, description="Enable upload malware signature scan hook (OFF default)")
+    DEFAULT_MONTHLY_TOKEN_BUDGET: int = Field(default=500000, ge=1000)
+    DEFAULT_MONTHLY_COST_BUDGET_USD: float = Field(default=50.0, ge=0.01)
+    SLO_P95_LATENCY_MS: int = Field(default=800, ge=50)
     ALLOWED_EXTENSIONS: List[str] = [".pdf", ".txt", ".md", ".csv", ".json", ".docx", ".xlsx", ".pptx", ".html", ".htm"]
 
     # Retrieval & RAG Parameters
