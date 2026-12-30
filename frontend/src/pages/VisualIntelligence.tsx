@@ -7,6 +7,9 @@ import {
   CausalGraphResponse,
   ConfidenceBoardResponse,
   FilteredSearchResponse,
+  CoverageMapResponse,
+  DecayForecastResponse,
+  ContradictionMapResponse,
 } from "@/services/intelligenceService";
 import {
   Clock,
@@ -19,11 +22,14 @@ import {
   X,
   CheckCircle2,
   Filter,
+  Grid,
+  Hourglass,
+  Split,
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 
-type TabId = "timeline" | "causal" | "confidence" | "search";
+type TabId = "timeline" | "causal" | "confidence" | "search" | "coverage" | "decay" | "contradictions";
 
 const STAGE_STYLE: Record<string, string> = {
   trigger: "bg-rose-100 text-rose-700 border-rose-200",
@@ -88,6 +94,9 @@ export const VisualIntelligence: React.FC = () => {
   const [dateFrom, setDateFrom] = useState("");
   const [includeSuperseded, setIncludeSuperseded] = useState(true);
   const [searchResp, setSearchResp] = useState<FilteredSearchResponse | null>(null);
+  const [coverageMap, setCoverageMap] = useState<CoverageMapResponse | null>(null);
+  const [decayForecast, setDecayForecast] = useState<DecayForecastResponse | null>(null);
+  const [contradictionMap, setContradictionMap] = useState<ContradictionMapResponse | null>(null);
 
   const wsId = currentWorkspace?.id;
 
@@ -156,12 +165,54 @@ export const VisualIntelligence: React.FC = () => {
     }
   };
 
+  const loadCoverage = async () => {
+    if (!wsId) return;
+    setLoading(true);
+    setError(null);
+    try {
+      setCoverageMap(await intelligenceService.getCoverageMap(wsId));
+    } catch (e: any) {
+      setError(e?.message || "Failed to load coverage map.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const loadDecay = async () => {
+    if (!wsId) return;
+    setLoading(true);
+    setError(null);
+    try {
+      setDecayForecast(await intelligenceService.getDecayForecast(wsId));
+    } catch (e: any) {
+      setError(e?.message || "Failed to load decay forecast.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const loadContradictions = async () => {
+    if (!wsId) return;
+    setLoading(true);
+    setError(null);
+    try {
+      setContradictionMap(await intelligenceService.getContradictionMap(wsId));
+    } catch (e: any) {
+      setError(e?.message || "Failed to load contradiction map.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
   useEffect(() => {
     if (!wsId) return;
     if (tab === "timeline" && !timeline) void loadTimeline();
     if (tab === "causal" && !causal) void loadCausal();
     if (tab === "confidence" && !board) void loadBoard();
     if (tab === "search" && !searchResp) void runFilteredSearch();
+    if (tab === "coverage" && !coverageMap) void loadCoverage();
+    if (tab === "decay" && !decayForecast) void loadDecay();
+    if (tab === "contradictions" && !contradictionMap) void loadContradictions();
   }, [wsId, tab]);
 
   const TABS: { id: TabId; label: string; icon: React.ElementType }[] = [
@@ -169,6 +220,9 @@ export const VisualIntelligence: React.FC = () => {
     { id: "causal", label: "Causal Chain Graph", icon: GitBranch },
     { id: "confidence", label: "Confidence Board", icon: ShieldAlert },
     { id: "search", label: "Filtered Search", icon: Search },
+    { id: "coverage", label: "Coverage Map", icon: Grid },
+    { id: "decay", label: "Decay Forecast", icon: Hourglass },
+    { id: "contradictions", label: "Contradiction Map", icon: Split },
   ];
 
   // Causal DAG layout columns
@@ -550,6 +604,157 @@ export const VisualIntelligence: React.FC = () => {
                 ))}
               </div>
             </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 5: Knowledge Coverage Map */}
+      {tab === "coverage" && (
+        <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold text-slate-900">Knowledge Coverage Map (Service x Doc Type)</h2>
+              <p className="text-xs text-slate-500">Click any populated cell to inspect cited source evidence; gaps highlight missing postmortems/runbooks.</p>
+            </div>
+            <Button size="sm" variant="secondary" onClick={loadCoverage} isLoading={loading}>Refresh Map</Button>
+          </div>
+          {coverageMap && (
+            <>
+              <div className="grid grid-cols-3 gap-3 text-xs">
+                <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">Accessible Docs: <strong className="font-mono">{coverageMap.summary.total_accessible_docs}</strong></div>
+                <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">Services: <strong className="font-mono">{coverageMap.summary.service_count}</strong></div>
+                <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-800">Coverage Gaps: <strong className="font-mono">{coverageMap.summary.coverage_gaps}</strong></div>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="bg-slate-50 text-[10px] uppercase text-slate-500 border-y border-slate-200">
+                      <th className="px-3 py-2">Service</th>
+                      <th className="px-3 py-2">Core %</th>
+                      {coverageMap.doc_types.map((dt) => <th key={dt} className="px-3 py-2">{dt}</th>)}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {coverageMap.services.map((row) => (
+                      <tr key={row.service}>
+                        <td className="px-3 py-2 font-mono font-semibold text-slate-900">{row.service}</td>
+                        <td className="px-3 py-2 font-mono">{row.coverage_pct}%</td>
+                        {coverageMap.doc_types.map((dt) => {
+                          const cell = row.cells[dt];
+                          return (
+                            <td key={dt} className="px-3 py-2">
+                              {cell?.count > 0 ? (
+                                <button
+                                  type="button"
+                                  onClick={() => cell.citation && setSelectedCitation(cell.citation)}
+                                  className="px-2 py-1 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 font-mono hover:bg-emerald-100"
+                                >
+                                  {cell.count} doc{cell.count > 1 ? "s" : ""}
+                                </button>
+                              ) : cell?.is_gap ? (
+                                <span className="px-2 py-1 rounded bg-rose-50 text-rose-700 border border-rose-200 text-[10px]">GAP</span>
+                              ) : (
+                                <span className="text-slate-300">-</span>
+                              )}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {/* TAB 6: Knowledge Decay Forecast */}
+      {tab === "decay" && (
+        <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold text-slate-900">Knowledge Decay Forecast</h2>
+              <p className="text-xs text-slate-500">30/60/90-day staleness forecast against workspace freshness SLA.</p>
+            </div>
+            <Button size="sm" variant="secondary" onClick={loadDecay} isLoading={loading}>Refresh Forecast</Button>
+          </div>
+          {decayForecast && (
+            <>
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
+                <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-800">Stale Now: <strong className="font-mono">{decayForecast.buckets.stale_now}</strong></div>
+                <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-800">&lt;= 30d: <strong className="font-mono">{decayForecast.buckets.decay_30d}</strong></div>
+                <div className="p-2.5 rounded-lg bg-blue-50 border border-blue-200 text-blue-800">&lt;= 60d: <strong className="font-mono">{decayForecast.buckets.decay_60d}</strong></div>
+                <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800">Healthy: <strong className="font-mono">{decayForecast.buckets.healthy_90d_plus}</strong></div>
+                <div className="p-2.5 rounded-lg bg-slate-100 border border-slate-200 text-slate-700">Superseded: <strong className="font-mono">{decayForecast.buckets.superseded}</strong></div>
+              </div>
+              <div className="space-y-2">
+                {decayForecast.items.slice(0, 25).map((item) => (
+                  <button
+                    key={item.document_id}
+                    type="button"
+                    onClick={() => item.citation && setSelectedCitation(item.citation)}
+                    className="w-full text-left p-3 rounded-lg border border-slate-200 hover:bg-slate-50 flex flex-wrap items-center justify-between gap-2 text-xs"
+                  >
+                    <div>
+                      <div className="font-semibold text-slate-900">{item.title}</div>
+                      <div className="text-[11px] text-slate-500 font-mono">
+                        Owner: {item.owner || "UNASSIGNED"} · Age: {item.age_days}d · Effective: {item.effective_date}
+                      </div>
+                    </div>
+                    <span className={`px-2 py-0.5 rounded text-[11px] font-medium ${item.status === "stale" ? "bg-rose-100 text-rose-800" : item.status === "expiring_soon" ? "bg-amber-100 text-amber-800" : "bg-emerald-100 text-emerald-800"}`}>
+                      {item.status} ({item.days_until_stale >= 0 ? `${item.days_until_stale}d left` : `${Math.abs(item.days_until_stale)}d overdue`})
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {/* TAB 7: Contradiction Map */}
+      {tab === "contradictions" && (
+        <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold text-slate-900">Contradiction Map</h2>
+              <p className="text-xs text-slate-500">Metric discrepancies detected across ACL-accessible docs. Click either source to inspect passages.</p>
+            </div>
+            <Button size="sm" variant="secondary" onClick={loadContradictions} isLoading={loading}>Scan Conflicts</Button>
+          </div>
+          {contradictionMap && (
+            <>
+              <div className="grid grid-cols-3 gap-3 text-xs">
+                <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">Total Pairs: <strong className="font-mono">{contradictionMap.summary.total_conflicts}</strong></div>
+                <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-800">Active Conflicts: <strong className="font-mono">{contradictionMap.summary.active_conflicts}</strong></div>
+                <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-800">Version Mismatches: <strong className="font-mono">{contradictionMap.summary.version_mismatches}</strong></div>
+              </div>
+              {contradictionMap.contradictions.length === 0 ? (
+                <p className="text-xs text-slate-500 py-4">No conflicting metric specifications detected in accessible docs.</p>
+              ) : (
+                <div className="space-y-3">
+                  {contradictionMap.contradictions.map((c) => (
+                    <div key={c.id} className={`p-3 rounded-lg border text-xs space-y-2 ${c.kind === "active_conflict" ? "border-rose-300 bg-rose-50/40" : "border-amber-200 bg-amber-50/30"}`}>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-slate-900">{c.service} · <span className="font-mono">{c.metric}</span></span>
+                        <span className={`px-2 py-0.5 rounded text-[10px] font-semibold ${c.kind === "active_conflict" ? "bg-rose-100 text-rose-800" : "bg-amber-100 text-amber-800"}`}>{c.kind}</span>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <button type="button" onClick={() => setSelectedCitation(c.source_a)} className="text-left p-2.5 rounded bg-white border border-slate-200 hover:border-blue-400">
+                          <div className="font-semibold text-slate-800">{c.source_a.document_title} <span className="font-mono text-blue-700">({c.source_a.value})</span></div>
+                          <div className="text-[11px] text-slate-500 line-clamp-2 mt-0.5">{c.source_a.excerpt}</div>
+                        </button>
+                        <button type="button" onClick={() => setSelectedCitation(c.source_b)} className="text-left p-2.5 rounded bg-white border border-slate-200 hover:border-blue-400">
+                          <div className="font-semibold text-slate-800">{c.source_b.document_title} <span className="font-mono text-blue-700">({c.source_b.value})</span></div>
+                          <div className="text-[11px] text-slate-500 line-clamp-2 mt-0.5">{c.source_b.excerpt}</div>
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </>
           )}
         </div>
       )}

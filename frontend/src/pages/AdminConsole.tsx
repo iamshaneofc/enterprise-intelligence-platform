@@ -10,8 +10,11 @@ import {
   CheckCircle2,
   AlertTriangle,
   Shield,
+  Layers,
+  ShieldCheck,
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
+import { GovernanceTabs } from "@/components/GovernanceTabs";
 import {
   adminService,
   AuditLogItem,
@@ -24,7 +27,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 
-type AdminTab = "connectors" | "sync_health" | "users" | "audit";
+type AdminTab = "connectors" | "sync_health" | "users" | "audit" | "ingestion" | "governance";
 
 export const AdminConsole: React.FC = () => {
   const { currentWorkspace, user } = useAuth();
@@ -197,6 +200,8 @@ export const AdminConsole: React.FC = () => {
           { id: "sync_health", label: "Sync Health", icon: Activity },
           { id: "users", label: "Users & ACL Groups", icon: Users },
           { id: "audit", label: "Audit Log", icon: ScrollText },
+          { id: "ingestion", label: "Ingestion & DLQ", icon: Layers },
+          { id: "governance", label: "Freshness & Policy", icon: ShieldCheck },
         ].map((t) => {
           const Icon = t.icon;
           const active = activeTab === t.id;
@@ -467,6 +472,14 @@ export const AdminConsole: React.FC = () => {
             )}
           </CardContent>
         </Card>
+      )}
+
+      {activeTab === "ingestion" && currentWorkspace && (
+        <GovernanceTabs workspaceId={currentWorkspace.id} mode="ingestion" />
+      )}
+
+      {activeTab === "governance" && currentWorkspace && (
+        <GovernanceTabs workspaceId={currentWorkspace.id} mode="governance" />
       )}
     </div>
   );

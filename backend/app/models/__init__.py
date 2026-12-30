@@ -8,6 +8,7 @@ from backend.app.models.llm_log import LLMLog
 from backend.app.models.feedback import AnswerFeedback
 from backend.app.models.connector import ConnectorConnection, ConnectorSyncRun
 from backend.app.models.audit import AuditLog
+from backend.app.models.governance import IngestionJob, IngestionManifest, FreshnessReview
 
 __all__ = [
     "User",
@@ -25,5 +26,8 @@ __all__ = [
     "ConnectorConnection",
     "ConnectorSyncRun",
     "AuditLog",
+    "IngestionJob",
+    "IngestionManifest",
+    "FreshnessReview",
 ]
 

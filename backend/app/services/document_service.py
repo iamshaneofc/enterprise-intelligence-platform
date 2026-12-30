@@ -10,7 +10,10 @@ from backend.app.document_processing.parsers import DocumentParser
 from backend.app.document_processing.chunker import document_chunker
 from backend.app.embeddings.provider import get_embedding_provider, validate_embedding_batch
 from backend.app.models.document import Document, Chunk
+from backend.app.models.workspace import Workspace
 from backend.app.security.acl import UserACLContext, filter_accessible_documents
+from backend.app.security.dlp import scan_and_mask_text
+from backend.app.core.config import settings
 
 
 class DocumentService:
@@ -23,6 +26,7 @@ class DocumentService:
         filename: str,
         content: bytes,
         db: Session,
+        extra_metadata: Optional[dict] = None,
     ) -> Document:
         """Process an uploaded document through the complete ingestion pipeline."""
         file_hash = storage_manager.calculate_sha256(content)
@@ -78,7 +82,20 @@ class DocumentService:
         try:
             # 1. Parse into structured blocks
             blocks = DocumentParser.parse(file_path, file_type)
-            
+
+            # 1b. Apply DLP / secret & PII masking before chunking or embedding
+            ws = db.query(Workspace).filter(Workspace.id == workspace_id).first()
+            dlp_active = bool(getattr(ws, "dlp_enabled", True)) if ws else bool(getattr(settings, "ENABLE_DLP_MASKING", True))
+            dlp_findings = 0
+            dlp_types: set[str] = set()
+            if dlp_active:
+                for b in blocks:
+                    res = scan_and_mask_text(b.text)
+                    if res.findings_count > 0:
+                        b.text = res.sanitized_text
+                        dlp_findings += res.findings_count
+                        dlp_types.update(res.redacted_types)
+
             # 2. Chunk blocks with overlap
             chunks = document_chunker.chunk_blocks(blocks)
             
@@ -105,9 +122,13 @@ class DocumentService:
             doc.status = "completed"
             doc.chunk_count = len(chunks)
             doc.doc_metadata = {
+                **(extra_metadata or {}),
                 "blocks_parsed": len(blocks),
                 "total_chunks": len(chunks),
                 "embedding_model": getattr(embedder, "model", "fake-embedding-1536"),
+                "dlp_findings_count": dlp_findings,
+                "dlp_redacted_types": sorted(dlp_types),
+                "data_residency": getattr(ws, "data_residency", getattr(settings, "DEFAULT_DATA_RESIDENCY", "us-east-local")),
             }
             db.commit()
             db.refresh(doc)

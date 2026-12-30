@@ -21,6 +21,7 @@ from backend.app.retrieval.filters import RetrievalFilters
 from backend.app.retrieval.hybrid import hybrid_retriever
 from backend.app.security.acl import build_acl_context, filter_accessible_documents
 from backend.app.services.audit_service import record_audit_event
+from backend.app.services.governance_service import governance_service
 
 router = APIRouter(prefix="/workspaces/{workspace_id}", tags=["Intelligence & Visuals"])
 
@@ -471,3 +472,225 @@ def export_feedback_jsonl(
         for r in rows
     ]
     return "\n".join(lines)
+
+
+# ── Phase 3 Analytical Visuals: Coverage, Decay Forecast, Contradictions ─────
+
+
+def _first_chunk_citation(doc: Document, workspace_id: str, db: Session) -> Optional[Dict[str, Any]]:
+    ch = (
+        db.query(Chunk)
+        .filter(Chunk.document_id == doc.id, Chunk.workspace_id == workspace_id)
+        .order_by(Chunk.chunk_index.asc())
+        .first()
+    )
+    if not ch:
+        return None
+    meta = doc.doc_metadata or {}
+    return {
+        "document_id": doc.id,
+        "document_title": doc.title,
+        "chunk_id": ch.id,
+        "excerpt": (ch.content or "")[:360],
+        "is_superseded": bool(meta.get("is_superseded", False)),
+        "version": str(meta.get("version") or doc.source_version) if (meta.get("version") or doc.source_version) else None,
+    }
+
+
+@router.get("/visuals/coverage-map")
+def get_knowledge_coverage_map(
+    workspace_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Build ACL-filtered service x doc_type coverage matrix highlighting missing runbooks/postmortems."""
+    verify_workspace_access(workspace_id, current_user, db)
+    docs = filter_accessible_documents(
+        db.query(Document).filter(Document.workspace_id == workspace_id, Document.is_deleted == False).all(),  # noqa: E712
+        build_acl_context(current_user),
+    )
+
+    baseline_types = ["postmortem", "runbook", "adr", "incident_thread", "specification"]
+    discovered_types = set(baseline_types)
+    services_map: Dict[str, Dict[str, List[Document]]] = {}
+
+    for doc in docs:
+        meta = doc.doc_metadata or {}
+        service = str(meta.get("service") or "shared-platform").strip()
+        doc_type = str(meta.get("doc_type") or doc.file_type or "document").strip().lower()
+        discovered_types.add(doc_type)
+        services_map.setdefault(service, {}).setdefault(doc_type, []).append(doc)
+
+    doc_types = [t for t in baseline_types if t in discovered_types] + sorted(discovered_types - set(baseline_types))
+    rows: List[Dict[str, Any]] = []
+    gap_count = 0
+
+    for service in sorted(services_map.keys()):
+        cells: Dict[str, Any] = {}
+        covered_core = 0
+        for dt in doc_types:
+            cell_docs = services_map[service].get(dt, [])
+            is_gap = dt in ("postmortem", "runbook") and len(cell_docs) == 0
+            if is_gap:
+                gap_count += 1
+            if dt in ("postmortem", "runbook", "adr") and len(cell_docs) > 0:
+                covered_core += 1
+            sample_cite = _first_chunk_citation(cell_docs[0], workspace_id, db) if cell_docs else None
+            cells[dt] = {
+                "count": len(cell_docs),
+                "is_gap": is_gap,
+                "stale_count": sum(1 for d in cell_docs if bool((d.doc_metadata or {}).get("is_superseded", False))),
+                "citation": sample_cite,
+            }
+        rows.append(
+            {
+                "service": service,
+                "total_docs": sum(len(v) for v in services_map[service].values()),
+                "coverage_pct": round((covered_core / 3.0) * 100),
+                "cells": cells,
+            }
+        )
+
+    return {
+        "workspace_id": workspace_id,
+        "doc_types": doc_types,
+        "services": rows,
+        "summary": {
+            "total_accessible_docs": len(docs),
+            "service_count": len(rows),
+            "coverage_gaps": gap_count,
+        },
+    }
+
+
+@router.get("/visuals/decay-forecast")
+def get_knowledge_decay_forecast(
+    workspace_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Forecast 30/60/90-day knowledge staleness across ACL-visible docs with clickable citations."""
+    ws = verify_workspace_access(workspace_id, current_user, db)
+    report = governance_service.compute_freshness_report(
+        workspace=ws,
+        user_acl=build_acl_context(current_user),
+        db=db,
+    )
+    enriched: List[Dict[str, Any]] = []
+    buckets = {"stale_now": 0, "decay_30d": 0, "decay_60d": 0, "healthy_90d_plus": 0, "superseded": 0}
+    for entry in report["documents"]:
+        doc = db.query(Document).filter(Document.id == entry["document_id"]).first()
+        cite = _first_chunk_citation(doc, workspace_id, db) if doc else None
+        rem = entry["days_until_stale"]
+        if entry["status"] == "superseded":
+            horizon = "superseded"
+        elif rem < 0 or entry["status"] == "stale":
+            horizon = "stale_now"
+        elif rem <= 30:
+            horizon = "decay_30d"
+        elif rem <= 60:
+            horizon = "decay_60d"
+        else:
+            horizon = "healthy_90d_plus"
+        buckets[horizon] += 1
+        enriched.append({**entry, "horizon": horizon, "citation": cite})
+
+    return {
+        "workspace_id": workspace_id,
+        "freshness_sla_days": report["freshness_sla_days"],
+        "buckets": buckets,
+        "alerts_count": len(report["alerts"]),
+        "items": sorted(enriched, key=lambda x: x["days_until_stale"]),
+    }
+
+
+_METRIC_SPEC_RE = re.compile(
+    r"\b(max_connections|pool|timeout|latency|p95|p99|limit|ttl|threshold|retries|replicas)\b[^.\n]{0,45}?\b(\d+(?:\.\d+)?)\s*(ms|s|m|h|days?|%|connections?|mb|gb)?",
+    re.IGNORECASE,
+)
+
+
+@router.get("/visuals/contradiction-map")
+def get_contradiction_map(
+    workspace_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Detect numerical metric disagreements across ACL-visible docs for the same service & metric."""
+    verify_workspace_access(workspace_id, current_user, db)
+    docs = filter_accessible_documents(
+        db.query(Document).filter(Document.workspace_id == workspace_id, Document.is_deleted == False).all(),  # noqa: E712
+        build_acl_context(current_user),
+    )
+
+    claims_by_key: Dict[tuple[str, str], List[Dict[str, Any]]] = {}
+    for doc in docs:
+        meta = doc.doc_metadata or {}
+        service = str(meta.get("service") or "shared").strip().lower()
+        chunks = (
+            db.query(Chunk)
+            .filter(Chunk.document_id == doc.id, Chunk.workspace_id == workspace_id)
+            .order_by(Chunk.chunk_index.asc())
+            .limit(4)
+            .all()
+        )
+        for ch in chunks:
+            for m in _METRIC_SPEC_RE.finditer(ch.content or ""):
+                metric = m.group(1).lower()
+                val = f"{m.group(2)}{(' ' + m.group(3)) if m.group(3) else ''}".strip()
+                claims_by_key.setdefault((service, metric), []).append(
+                    {
+                        "document_id": doc.id,
+                        "document_title": doc.title,
+                        "chunk_id": ch.id,
+                        "value": val,
+                        "numeric": m.group(2),
+                        "version": str(meta.get("version") or doc.source_version or "1.0"),
+                        "is_superseded": bool(meta.get("is_superseded", False)),
+                        "excerpt": (ch.content or "")[:360],
+                    }
+                )
+
+    contradictions: List[Dict[str, Any]] = []
+    seen_pairs: set[tuple[str, str, str]] = set()
+    for (service, metric), entries in claims_by_key.items():
+        by_doc: Dict[str, Dict[str, Any]] = {}
+        for e in entries:
+            by_doc.setdefault(e["document_id"], e)
+        doc_entries = list(by_doc.values())
+        for i in range(len(doc_entries)):
+            for j in range(i + 1, len(doc_entries)):
+                a, b = doc_entries[i], doc_entries[j]
+                if a["numeric"] == b["numeric"]:
+                    continue
+                pair_key = (service, metric, "|".join(sorted([a["document_id"], b["document_id"]])))
+                if pair_key in seen_pairs:
+                    continue
+                seen_pairs.add(pair_key)
+                kind = (
+                    "version_supersession"
+                    if (a["is_superseded"] != b["is_superseded"])
+                    else "active_conflict"
+                )
+                contradictions.append(
+                    {
+                        "id": f"c-{len(contradictions)+1}",
+                        "service": service,
+                        "metric": metric,
+                        "kind": kind,
+                        "severity": "high" if kind == "active_conflict" else "medium",
+                        "summary": f"{service} '{metric}': {a['value']} ({a['document_title']}) vs {b['value']} ({b['document_title']})",
+                        "source_a": a,
+                        "source_b": b,
+                    }
+                )
+
+    return {
+        "workspace_id": workspace_id,
+        "summary": {
+            "total_conflicts": len(contradictions),
+            "active_conflicts": sum(1 for c in contradictions if c["kind"] == "active_conflict"),
+            "version_mismatches": sum(1 for c in contradictions if c["kind"] == "version_supersession"),
+        },
+        "contradictions": contradictions[:50],
+    }

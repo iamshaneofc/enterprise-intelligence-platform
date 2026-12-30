@@ -6,6 +6,7 @@ from backend.app.security.acl import (
     filter_accessible_documents,
     used_admin_bypass,
 )
+from backend.app.security.dlp import DLPScanResult, scan_and_mask_text
 
 __all__ = [
     "UserACLContext",
@@ -13,4 +14,6 @@ __all__ = [
     "build_acl_context",
     "filter_accessible_documents",
     "used_admin_bypass",
+    "DLPScanResult",
+    "scan_and_mask_text",
 ]

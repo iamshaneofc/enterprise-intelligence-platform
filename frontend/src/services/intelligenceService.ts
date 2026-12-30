@@ -146,6 +146,79 @@ export interface FeedbackItem {
   created_at: string;
 }
 
+export interface CoverageCell {
+  count: number;
+  is_gap: boolean;
+  stale_count: number;
+  citation: CitationSnippet | null;
+}
+
+export interface CoverageMapResponse {
+  workspace_id: string;
+  doc_types: string[];
+  services: {
+    service: string;
+    total_docs: number;
+    coverage_pct: number;
+    cells: Record<string, CoverageCell>;
+  }[];
+  summary: {
+    total_accessible_docs: number;
+    service_count: number;
+    coverage_gaps: number;
+  };
+}
+
+export interface DecayForecastItem {
+  document_id: string;
+  title: string;
+  owner: string | null;
+  owner_missing: boolean;
+  service: string | null;
+  version: string | null;
+  effective_date: string;
+  age_days: number;
+  days_until_stale: number;
+  status: "healthy" | "expiring_soon" | "stale" | "superseded" | string;
+  horizon: string;
+  citation: CitationSnippet | null;
+}
+
+export interface DecayForecastResponse {
+  workspace_id: string;
+  freshness_sla_days: number;
+  buckets: {
+    stale_now: number;
+    decay_30d: number;
+    decay_60d: number;
+    healthy_90d_plus: number;
+    superseded: number;
+  };
+  alerts_count: number;
+  items: DecayForecastItem[];
+}
+
+export interface ContradictionItem {
+  id: string;
+  service: string;
+  metric: string;
+  kind: "active_conflict" | "version_supersession" | string;
+  severity: "high" | "medium" | string;
+  summary: string;
+  source_a: CitationSnippet & { value: string; version: string };
+  source_b: CitationSnippet & { value: string; version: string };
+}
+
+export interface ContradictionMapResponse {
+  workspace_id: string;
+  summary: {
+    total_conflicts: number;
+    active_conflicts: number;
+    version_mismatches: number;
+  };
+  contradictions: ContradictionItem[];
+}
+
 export const intelligenceService = {
   async search(workspaceId: string, params: FilteredSearchParams): Promise<FilteredSearchResponse> {
     return request<FilteredSearchResponse>(`/api/v1/workspaces/${workspaceId}/search/filtered`, {
@@ -208,5 +281,17 @@ export const intelligenceService = {
       throw new Error(`Export failed with status ${res.status}`);
     }
     return res.text();
+  },
+
+  async getCoverageMap(workspaceId: string): Promise<CoverageMapResponse> {
+    return request<CoverageMapResponse>(`/api/v1/workspaces/${workspaceId}/visuals/coverage-map`);
+  },
+
+  async getDecayForecast(workspaceId: string): Promise<DecayForecastResponse> {
+    return request<DecayForecastResponse>(`/api/v1/workspaces/${workspaceId}/visuals/decay-forecast`);
+  },
+
+  async getContradictionMap(workspaceId: string): Promise<ContradictionMapResponse> {
+    return request<ContradictionMapResponse>(`/api/v1/workspaces/${workspaceId}/visuals/contradiction-map`);
   },
 };

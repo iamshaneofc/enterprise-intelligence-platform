@@ -125,3 +125,21 @@ def verify_resource_workspace_match(
             detail=f"{resource_type} not found in workspace"
         )
 
+
+def require_workspace_admin(workspace_id: str, user: User, db: Session) -> Workspace:
+    """Verify user is a workspace admin or global admin/owner."""
+    ws = verify_workspace_access(workspace_id, user, db)
+    if user.role == "admin" or ws.owner_id == user.id:
+        return ws
+    membership = (
+        db.query(WorkspaceMember)
+        .filter(WorkspaceMember.workspace_id == workspace_id, WorkspaceMember.user_id == user.id)
+        .first()
+    )
+    if membership and membership.role == "admin":
+        return ws
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="Workspace admin privileges required",
+    )
+

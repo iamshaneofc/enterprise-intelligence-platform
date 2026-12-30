@@ -133,6 +133,13 @@ class Settings(BaseSettings):
         },
         description="Maps IdP group names to normalized EIP ACL group slugs",
     )
+
+    # Phase 3 — Ingestion Scale, DLP & Governance Defaults (zero-spend local)
+    ENABLE_DLP_MASKING: bool = Field(default=True, description="Mask detected secrets & sensitive PII before indexing")
+    DEFAULT_FRESHNESS_SLA_DAYS: int = Field(default=90, ge=1)
+    DEFAULT_RETENTION_DAYS: int = Field(default=365, ge=1)
+    DEFAULT_DATA_RESIDENCY: str = Field(default="us-east-local")
+    INGESTION_MAX_RETRIES: int = Field(default=3, ge=1, le=10)
     ALLOWED_EXTENSIONS: List[str] = [".pdf", ".txt", ".md", ".csv", ".json", ".docx", ".xlsx", ".pptx", ".html", ".htm"]
 
     # Retrieval & RAG Parameters

@@ -65,6 +65,12 @@ def _ensure_phase2_columns():
             "acl_allowed_groups": "ALTER TABLE documents ADD COLUMN acl_allowed_groups JSON NOT NULL DEFAULT '[]'",
             "is_deleted": "ALTER TABLE documents ADD COLUMN is_deleted BOOLEAN NOT NULL DEFAULT 0" if dialect == "sqlite" else "ALTER TABLE documents ADD COLUMN is_deleted BOOLEAN NOT NULL DEFAULT FALSE",
         },
+        "workspaces": {
+            "retention_days": "ALTER TABLE workspaces ADD COLUMN retention_days INTEGER NOT NULL DEFAULT 365",
+            "data_residency": "ALTER TABLE workspaces ADD COLUMN data_residency VARCHAR(64) NOT NULL DEFAULT 'us-east-local'",
+            "freshness_sla_days": "ALTER TABLE workspaces ADD COLUMN freshness_sla_days INTEGER NOT NULL DEFAULT 90",
+            "dlp_enabled": "ALTER TABLE workspaces ADD COLUMN dlp_enabled BOOLEAN NOT NULL DEFAULT 1" if dialect == "sqlite" else "ALTER TABLE workspaces ADD COLUMN dlp_enabled BOOLEAN NOT NULL DEFAULT TRUE",
+        },
     }
     with engine.begin() as conn:
         for table, cols in alters.items():
